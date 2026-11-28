@@ -115,7 +115,8 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
                      || await database.StatementImportRows.AnyAsync(existing =>
                         existing.Id != row.Id &&
                         existing.DuplicateFingerprint == row.DuplicateFingerprint &&
-                        existing.IsImported, cancellationToken));
+                        (existing.IsImported ||
+                         existing.Decision == StatementImportRowDecision.MatchExisting), cancellationToken));
                 if (hardDuplicate)
                     return BadRequest("This row is already present in the ledger. It cannot be forced in as a new transaction.");
                 row.IsDuplicate = false;
