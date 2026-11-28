@@ -107,6 +107,44 @@ public sealed class SavingsReconciliationControllerTests
         await database.Entry(session).ReloadAsync();
         Assert.Equal(1, session.MatchedCount);
         Assert.Equal(0, session.UnmatchedContributionCount);
+
+        var duplicateContribution = new SavingsContribution
+        {
+            SavingsGoalId = goal.Id,
+            Amount = 125m,
+            Type = SavingsContributionType.Contribution,
+            ContributionDate = transactionDate
+        };
+        var duplicateSession = new SavingsReconciliationSession
+        {
+            SavingsGoalId = goal.Id,
+            AccountId = savingsAccount.Id,
+            PeriodStart = transactionDate,
+            PeriodEnd = transactionDate,
+            StatementClosingBalance = 1125m,
+            CalculatedAccountBalance = 1125m,
+            Difference = 0m
+        };
+        var duplicateItem = new SavingsReconciliationItem
+        {
+            TransactionId = transaction.Id,
+            Status = SavingsReconciliationItemStatus.UnmatchedTransaction,
+            Amount = 125m,
+            EventDate = transactionDate,
+            Description = transaction.Description
+        };
+        duplicateSession.Items.Add(duplicateItem);
+        database.SavingsContributions.Add(duplicateContribution);
+        database.SavingsReconciliationSessions.Add(duplicateSession);
+        await database.SaveChangesAsync();
+
+        await controller.Match(duplicateSession.Id, transaction.Id, duplicateContribution.Id, CancellationToken.None);
+
+        await database.Entry(duplicateContribution).ReloadAsync();
+        await database.Entry(duplicateItem).ReloadAsync();
+        Assert.Null(duplicateContribution.TransactionId);
+        Assert.Equal(SavingsReconciliationItemStatus.UnmatchedTransaction, duplicateItem.Status);
+        Assert.Contains("must be unlinked", controller.TempData["ErrorMessage"]?.ToString());
     }
 
     [Fact]
