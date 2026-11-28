@@ -168,7 +168,14 @@ else
                     </td>
                     <td>
                         @if (row.ValidationError is not null) { <span class="status-error">Error: @row.ValidationError</span> }
-                        else if (row.Decision == StatementImportRowDecision.MatchExisting) { <span class="status-success">Matched to transaction #@row.MatchedTransactionId</span> }
+                        else if (row.Decision == StatementImportRowDecision.MatchExisting)
+                        {
+                            <span class="status-success">Matched to transaction #@row.MatchedTransactionId</span>
+                            @if (row.MatchedTransaction is not null)
+                            {
+                                <div class="table-subtext">@row.MatchedTransaction.TransactionDate.ToString("MMM d, yyyy") · @row.MatchedTransaction.Description · @row.MatchedTransaction.Amount.ToString("N2") @Model.Account.CurrencyCode</div>
+                            }
+                        }
                         else if (row.Decision == StatementImportRowDecision.Skip) { <span class="status-warning">Skipped by user</span> }
                         else if (row.IsImported) { <span class="status-success">Imported</span> }
                         else if (row.RequiresReview)
