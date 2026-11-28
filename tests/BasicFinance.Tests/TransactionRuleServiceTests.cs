@@ -41,6 +41,16 @@ public sealed class TransactionRuleServiceTests
         Assert.Empty(await database.Transactions.ToListAsync());
     }
 
+    [Theory]
+    [InlineData("DIRECT DEPOSIT PAYROLL", TransactionType.Income)]
+    [InlineData("POS PURCHASE GROCERY MARKET", TransactionType.Expense)]
+    [InlineData("ONLINE TRANSFER TO SAVINGS", TransactionType.Transfer)]
+    [InlineData("UNKNOWN MERCHANT", null)]
+    public void SuggestTransactionType_UsesConservativeHints(string description, TransactionType? expected)
+    {
+        Assert.Equal(expected, TransactionRuleService.SuggestTransactionType(description));
+    }
+
     [Fact]
     public async Task SuggestAsync_DoesNotReturnCategoryForIncompatibleTransactionType()
     {
