@@ -158,7 +158,8 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
             var exists = await database.Transactions.AnyAsync(t =>
                 t.AccountId == batch.AccountId &&
                 ((row.DuplicateFingerprint != null && t.ImportFingerprint == row.DuplicateFingerprint)
-                 || (t.TransactionDate == row.TransactionDate &&
+                 || (row.Decision != StatementImportRowDecision.ImportAsNew &&
+                     t.TransactionDate == row.TransactionDate &&
                      t.Amount == row.Amount &&
                      t.Description == row.Description)), cancellationToken);
             if (exists || !seenDuringConfirmation.Add(key)) { row.IsDuplicate = true; continue; }
