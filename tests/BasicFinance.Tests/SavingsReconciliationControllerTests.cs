@@ -179,14 +179,6 @@ public sealed class SavingsReconciliationControllerTests
         Assert.IsType<RedirectToActionResult>(result);
         Assert.Empty(await database.SavingsReconciliationSessions.ToListAsync());
     }
-}
-
-
-internal sealed class InMemoryTempDataProvider : ITempDataProvider
-{
-    public IDictionary<string, object> LoadTempData(HttpContext context) => new Dictionary<string, object>();
-    public void SaveTempData(HttpContext context, IDictionary<string, object> values) { }
-
     [Fact]
     public async Task Run_RecognizesOutgoingTransferAsWithdrawalAndAllowsExplicitMatch()
     {
@@ -298,4 +290,12 @@ internal sealed class InMemoryTempDataProvider : ITempDataProvider
         Assert.Equal(250m, progress.CurrentAmount);
         Assert.Null(goal.Contributions.Single().TransactionId);
     }
+}
+
+
+internal sealed class InMemoryTempDataProvider : ITempDataProvider
+{
+    public IDictionary<string, object> LoadTempData(HttpContext context) => new Dictionary<string, object>();
+    public void SaveTempData(HttpContext context, IDictionary<string, object> values) { }
+
 }
