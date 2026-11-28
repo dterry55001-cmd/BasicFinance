@@ -116,14 +116,8 @@ public sealed class StatementImportPreparationService(
             // is auto-skipped; similar but non-identical entries remain reviewable.
             if (!row.IsDuplicate && row.TransactionDate.HasValue)
             {
-                var merchant = TransactionRuleService.NormalizeMerchantDescription(row.Description);
-                var matches = existingSignatures.Where(existing =>
-                    existing.TransactionDate.Date == row.TransactionDate.Value.Date
-                    && existing.Amount == row.Amount
-                    && existing.Type == row.Type
-                    && merchant.Length > 0
-                    && existing.Merchant == merchant).Take(2).Count();
-                row.IsDuplicate = matches == 1;
+                row.IsDuplicate = IsUnambiguousLedgerMatch(
+                    row.TransactionDate.Value, row.Amount, row.Type, row.Description, existingTransactions);
             }
             import.Rows.Add(row);
         }
@@ -135,6 +129,29 @@ public sealed class StatementImportPreparationService(
         database.StatementImports.Add(import);
         await database.SaveChangesAsync(cancellationToken);
         return import;
+    }
+
+    /// <summary>
+    /// Matches legacy/manual ledger entries that do not have an import fingerprint.
+    /// A match is considered safe only when exactly one ledger transaction has the
+    /// same account-scoped date, amount, type, and normalized merchant description.
+    /// </summary>
+    public static bool IsUnambiguousLedgerMatch(
+        DateTime transactionDate,
+        decimal amount,
+        TransactionType type,
+        string? description,
+        IEnumerable<FinancialTransaction> existingTransactions)
+    {
+        var merchant = TransactionRuleService.NormalizeMerchantDescription(description);
+        if (merchant.Length == 0) return false;
+
+        return existingTransactions.Where(existing =>
+            existing.TransactionDate.Date == transactionDate.Date
+            && existing.Amount == amount
+            && existing.Type == type
+            && TransactionRuleService.NormalizeMerchantDescription(existing.Description) == merchant)
+            .Take(2).Count() == 1;
     }
 
     public static string NormalizeCategory(string? value) => string.Join(" ", (value ?? string.Empty)
