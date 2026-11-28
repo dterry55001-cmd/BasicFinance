@@ -405,4 +405,56 @@ public sealed class FinancialPlanningDataProviderTests
         Assert.Empty(db.ChangeTracker.Entries().Where(entry =>
             entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted));
     }
+
+    [Fact]
+    public async Task GetPlanningDataAsync_WarnsForInactiveAndCurrencyMismatchedLinkedSavingsAccounts()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options;
+        await using var db = new ApplicationDbContext(options);
+        await db.Database.EnsureCreatedAsync();
+
+        var inactiveAccount = new BasicFinance.Web.Models.Account
+        {
+            Name = "Inactive reserve", Type = BasicFinance.Web.Models.AccountType.Savings,
+            CurrencyCode = "USD", OpeningBalance = 500m,
+            Status = BasicFinance.Web.Models.AccountStatus.Inactive
+        };
+        var mismatchedAccount = new BasicFinance.Web.Models.Account
+        {
+            Name = "Euro reserve account", Type = BasicFinance.Web.Models.AccountType.Savings,
+            CurrencyCode = "EUR", OpeningBalance = 1000m,
+            Status = BasicFinance.Web.Models.AccountStatus.Active
+        };
+        db.Accounts.AddRange(inactiveAccount, mismatchedAccount);
+        await db.SaveChangesAsync();
+
+        db.SavingsGoals.AddRange(
+            new BasicFinance.Web.Models.SavingsGoal
+            {
+                Name = "Inactive linked goal", TargetAmount = 1000m, CurrencyCode = "USD",
+                Status = BasicFinance.Web.Models.SavingsGoalStatus.Active, LinkedAccount = inactiveAccount
+            },
+            new BasicFinance.Web.Models.SavingsGoal
+            {
+                Name = "Currency mismatch goal", TargetAmount = 2000m, CurrencyCode = "USD",
+                Status = BasicFinance.Web.Models.SavingsGoalStatus.Active, LinkedAccount = mismatchedAccount
+            });
+        await db.SaveChangesAsync();
+
+        var provider = new FinancialPlanningDataProvider(db, new AccountBalanceService(db));
+        var result = await provider.GetPlanningDataAsync(new DateOnly(2026, 11, 27), "USD");
+
+        Assert.Contains(result.Warnings, warning =>
+            warning.Contains("Inactive linked goal") && warning.Contains("not active or available"));
+        Assert.Contains(result.Warnings, warning =>
+            warning.Contains("Currency mismatch goal") && warning.Contains("uses USD") &&
+            warning.Contains("uses EUR"));
+        Assert.DoesNotContain(result.Accounts, account => account.AccountId == inactiveAccount.Id);
+        Assert.Contains(result.Accounts, account => account.AccountId == mismatchedAccount.Id);
+        Assert.Empty(db.ChangeTracker.Entries().Where(entry =>
+            entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted));
+    }
+
 }
