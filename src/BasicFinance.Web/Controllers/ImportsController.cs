@@ -95,6 +95,7 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
         if (batch is null) return NotFound();
         await PopulateCategoriesAsync(null, cancellationToken);
         await PopulateReconciliationCandidatesAsync(batch, cancellationToken);
+        await PopulateBudgetImpactAsync(batch, cancellationToken);
         return View(batch);
     }
 
@@ -423,6 +424,85 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
         return RedirectToAction(nameof(Preview), new { id });
     }
 
+    private async Task PopulateBudgetImpactAsync(
+        StatementImport batch, CancellationToken cancellationToken)
+    {
+        var eligibleRows = batch.Rows
+            .Where(row => row.TransactionDate.HasValue && row.CategoryId.HasValue
+                && row.Type == TransactionType.Expense
+                && row.ValidationError is null && !row.IsImported && !row.RequiresReview
+                && row.Decision is not StatementImportRowDecision.MatchExisting and not StatementImportRowDecision.Skip
+                && (!row.IsDuplicate || row.Decision == StatementImportRowDecision.ImportAsNew))
+            .OrderBy(row => row.TransactionDate)
+            .ThenBy(row => row.RowNumber)
+            .ToList();
+
+        var impacts = new Dictionary<int, ImportBudgetImpactViewModel>();
+        if (eligibleRows.Count == 0)
+        {
+            ViewBag.BudgetImpacts = impacts;
+            return;
+        }
+
+        var months = eligibleRows.Select(row => new DateTime(row.TransactionDate!.Value.Year, row.TransactionDate.Value.Month, 1))
+            .Distinct().ToList();
+        var monthKeys = months.Select(month => month.Year * 12 + month.Month).ToHashSet();
+        var periods = await database.BudgetPeriods.AsNoTracking().Include(period => period.Lines)
+            .Where(period => period.CurrencyCode == batch.Account.CurrencyCode
+                && monthKeys.Contains(period.Year * 12 + period.Month))
+            .ToListAsync(cancellationToken);
+        var periodLookup = periods.ToDictionary(period => (period.Year, period.Month));
+        var firstMonth = months.Min();
+        var lastMonth = months.Max().AddMonths(1);
+        var actuals = await database.Transactions.AsNoTracking()
+            .Where(transaction => transaction.Type == TransactionType.Expense
+                && transaction.CurrencyCode == batch.Account.CurrencyCode
+                && transaction.TransactionDate >= firstMonth && transaction.TransactionDate < lastMonth
+                && transaction.TransactionDate <= DateTime.Today && transaction.CategoryId != null)
+            .GroupBy(transaction => new
+            {
+                transaction.TransactionDate.Year,
+                transaction.TransactionDate.Month,
+                CategoryId = transaction.CategoryId!.Value
+            })
+            .Select(group => new
+            {
+                group.Key.Year, group.Key.Month, group.Key.CategoryId,
+                Amount = group.Sum(transaction => transaction.Amount)
+            })
+            .ToListAsync(cancellationToken);
+
+        var remainingByBudget = new Dictionary<(int Year, int Month, int CategoryId), decimal>();
+        foreach (var row in eligibleRows)
+        {
+            var date = row.TransactionDate!.Value;
+            var key = (date.Year, date.Month, row.CategoryId!.Value);
+            if (!remainingByBudget.TryGetValue(key, out var remaining))
+            {
+                if (!periodLookup.TryGetValue((date.Year, date.Month), out var period))
+                    continue;
+                var line = period.Lines.FirstOrDefault(item => item.CategoryId == row.CategoryId.Value);
+                if (line is null) continue;
+                var spent = actuals.FirstOrDefault(item => item.Year == date.Year
+                    && item.Month == date.Month && item.CategoryId == row.CategoryId.Value)?.Amount ?? 0m;
+                remaining = line.PlannedAmount + line.RolloverAmount - spent;
+            }
+
+            remaining -= row.Amount;
+            remainingByBudget[key] = remaining;
+            var budgetLine = periodLookup[(date.Year, date.Month)].Lines.First(item => item.CategoryId == row.CategoryId.Value);
+            impacts[row.Id] = new ImportBudgetImpactViewModel
+            {
+                Planned = budgetLine.PlannedAmount,
+                Rollover = budgetLine.RolloverAmount,
+                RemainingAfterImportRows = remaining,
+                CurrencyCode = batch.Account.CurrencyCode
+            };
+        }
+
+        ViewBag.BudgetImpacts = impacts;
+    }
+
     private async Task PopulateReconciliationCandidatesAsync(
         StatementImport batch, CancellationToken cancellationToken)
     {
@@ -538,4 +618,12 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
             .Where(x => x.Status != AccountStatus.Archived).OrderBy(x => x.Name).ToListAsync(cancellationToken),
             "Id", "Name", selected);
     }
+}
+
+public sealed class ImportBudgetImpactViewModel
+{
+    public decimal Planned { get; set; }
+    public decimal Rollover { get; set; }
+    public decimal RemainingAfterImportRows { get; set; }
+    public string CurrencyCode { get; set; } = "USD";
 }
