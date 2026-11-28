@@ -155,7 +155,7 @@ public sealed class FinancialPlanningDashboardServiceTests
         };
         var debts = new List<PlanningDebtInput>
         {
-            new(3, "Auto loan", DebtAccountType.InstallmentLoan, "USD", 2400m, 5.5m, 150m, null)
+            new(3, "Auto loan", DebtAccountType.AutoLoan, "USD", 2400m, 5.5m, 150m, null)
         };
         var budgets = new List<PlanningBudgetInput>
         {
