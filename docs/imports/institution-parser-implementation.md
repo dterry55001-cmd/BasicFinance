@@ -17,6 +17,7 @@ The parser is now connected to the upload, durable preview, duplicate review, an
 | Robinhood Brokerage | Activity/process/settlement dates, instrument, description, transaction code, quantity, price and amount |
 | Robinhood Bank | Date, description and amount |
 | Chase Banking | Transaction date, post date, description, category, type, amount and memo |
+| Generic CSV | Common date/description aliases, signed Amount or separate Debit/Credit, optional category, reference, memo and running balance |
 
 ## Important behaviors
 
@@ -30,6 +31,9 @@ The parser is now connected to the upload, durable preview, duplicate review, an
 - Institution-specific dates are represented independently.
 - Duplicate fingerprints are deterministic SHA-256 hashes scoped by profile and selected internal account key. Atomic's transaction ID is used as the preferred stable identity when present.
 - Generic Date/Description/Amount headers are not auto-detected as Robinhood Bank because they do not uniquely identify that institution; users must select that profile explicitly.
+- Generic CSV detection is automatic for more distinctive layouts such as Debit/Credit or Merchant/Transaction Date columns. Ambiguous three-column layouts remain explicitly selectable.
+- Generic Debit values are normalized as negative outflows and Credit values as positive inflows; both columns populated on one row are rejected rather than guessed.
+- A batch issue report is downloadable as CSV and includes validation errors, rows requiring review, and possible duplicates. It excludes original source payloads and account identifiers.
 - Atomic pending, void, rejected and reversed statuses are flagged for review.
 - Robinhood Brokerage rows are held for review until a user explicitly maps each row to Income, Expense, Deposit, or Withdrawal; the parser does not guess transaction semantics. Atomic pending, void, rejected, and reversed rows remain held and cannot be manually released.
 - Rows with a column count exceeding the header are rejected at row level.
@@ -38,11 +42,11 @@ The parser is now connected to the upload, durable preview, duplicate review, an
 
 ## Remaining work
 
-1. Add reusable provider transaction-code mappings so repeated Robinhood codes do not need row-by-row review. Atomic held rows should be re-imported after the provider updates their posting status.
-2. Add reconciliation screens using Atomic running balances and investment unit/price details.
-3. Validate every layout against actual sanitized exports, including institution-specific date and decimal edge cases.
-4. Add end-to-end tests for database migration, durable preview, duplicate detection, and confirmation.
-5. Consider an import audit/export facility for traceability.
+1. Add a user-driven custom CSV column-mapping screen for nonstandard headers, including saved reusable mappings.
+2. Add an explicit credit-card sign-convention selection for providers whose positive Amount values represent purchases; never infer this from the selected account alone.
+3. Add SQLite-backed end-to-end tests covering upload, durable preview, repeated import, duplicate reconciliation, and confirmation into the ledger.
+4. Add reusable provider transaction-code mappings so repeated Robinhood codes do not need row-by-row review. Atomic held rows should be re-imported after the provider updates their posting status.
+5. Validate every layout against actual sanitized exports, including institution-specific date and decimal edge cases.
 
 ## Safety note
 
@@ -51,12 +55,16 @@ The account key passed to the parser should be the internal selected account ide
 ## Current integration status
 
 - [x] Parser added and registered in dependency injection.
-- [x] All six institution profiles supported in the upload workflow.
+- [x] Institution profiles and generic bank CSV supported in the upload workflow.
 - [x] Institution-specific field extraction and lossless source payload persistence.
 - [x] Separate source and ledger amounts, with institution categories kept distinct.
 - [x] Safe review flags for Atomic statuses and unmapped Robinhood brokerage codes.
 - [x] EF Core migrations added for institution-specific fields and duplicate fingerprints.
-- [x] Automated parser tests added for all six layouts and key safety rules.
+- [x] Automated parser tests cover institution layouts, generic Debit/Credit normalization, malformed rows, and key safety rules.
+- [x] Import issue summary and downloadable CSV error report added.
+- [ ] User-driven custom column mapping and saved mapping profiles.
+- [ ] Explicit credit-card sign-convention handling for positive-charge statement formats.
+- [ ] Full SQLite upload-to-ledger and repeated-import regression.
 - [x] CI build and 8 automated tests pass, including migration execution against a clean in-memory SQLite database.
 - [x] Add manual row-level classification and release for Robinhood Brokerage rows.
 - [ ] Add reusable Robinhood transaction-code mappings and Atomic status refresh handling.
