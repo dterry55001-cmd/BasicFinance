@@ -80,9 +80,16 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
         foreach (var row in batch.Rows.Where(x => x.ValidationError is null && !x.IsDuplicate && !x.IsImported && !x.RequiresReview))
         {
             var key = $"{row.TransactionDate:yyyy-MM-dd}|{row.Amount}|{row.Description.Trim()}";
+            // Recheck both the durable import fingerprint and the legacy
+            // account/date/amount/description signature at confirmation time.
+            // The preview can become stale if another import or manual entry is
+            // saved while this batch is being reviewed.
             var exists = await database.Transactions.AnyAsync(t =>
-                t.AccountId == batch.AccountId && t.TransactionDate == row.TransactionDate &&
-                t.Amount == row.Amount && t.Description == row.Description, cancellationToken);
+                t.AccountId == batch.AccountId &&
+                ((row.DuplicateFingerprint != null && t.ImportFingerprint == row.DuplicateFingerprint)
+                 || (t.TransactionDate == row.TransactionDate &&
+                     t.Amount == row.Amount &&
+                     t.Description == row.Description)), cancellationToken);
             if (exists || !seenDuringConfirmation.Add(key)) { row.IsDuplicate = true; continue; }
 
             database.Transactions.Add(new FinancialTransaction
