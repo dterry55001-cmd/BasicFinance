@@ -7,7 +7,7 @@ public enum StatementImportRowDecision { Undecided, MatchExisting, ImportAsNew, 
 public enum StatementImportProfile
 {
     Unknown, UbsBrokerage, LifeSightRetirement, AtomicBanking,
-    RobinhoodBrokerage, RobinhoodBank, ChaseBanking, OfxBanking, QifBanking
+    RobinhoodBrokerage, RobinhoodBank, ChaseBanking, OfxBanking, QifBanking, GenericCsv
 }
 
 public sealed class StatementImport
