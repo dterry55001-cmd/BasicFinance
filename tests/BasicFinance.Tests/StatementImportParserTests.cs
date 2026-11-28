@@ -9,6 +9,39 @@ public sealed class StatementImportParserTests
     private readonly InstitutionStatementParser _parser = new();
 
     [Fact]
+    public void DetectProfile_RecognizesGenericDebitCreditCsv()
+    {
+        const string statement = """
+            Transaction Date,Merchant,Debit,Credit,Running Balance
+            11/25/2026,GROCERY MARKET,84.35,,1200.00
+            11/26/2026,PAYROLL,,2500.00,3700.00
+            """;
+
+        Assert.Equal(StatementSourceProfile.GenericCsv, _parser.DetectProfile(statement));
+        var rows = _parser.Parse(statement, StatementSourceProfile.GenericCsv, "account-11");
+
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(-84.35m, rows[0].SignedAmount);
+        Assert.Equal("GROCERY MARKET", rows[0].Description);
+        Assert.Equal(1200.00m, rows[0].RunningBalance);
+        Assert.Equal(2500.00m, rows[1].SignedAmount);
+    }
+
+    [Fact]
+    public void ParseGenericCsv_RejectsRowsWithBothDebitAndCredit()
+    {
+        const string statement = """
+            Date,Description,Debit,Credit
+            11/25/2026,INVALID ROW,25.00,25.00
+            """;
+
+        var row = Assert.Single(_parser.Parse(statement, StatementSourceProfile.GenericCsv, "account-11"));
+
+        Assert.NotNull(row.ValidationError);
+        Assert.Null(row.DuplicateFingerprint);
+    }
+
+    [Fact]
     public void ParseOfx_ExtractsPostedTransactionAndStableProviderIdentity()
     {
         const string statement = """
