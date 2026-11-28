@@ -3,10 +3,11 @@ using BasicFinance.Web.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
+using BasicFinance.Web.Services;
 
 namespace BasicFinance.Web.Controllers;
 
-public sealed class TransactionsController(ApplicationDbContext database) : Controller
+public sealed class TransactionsController(ApplicationDbContext database, TransactionRuleService ruleService) : Controller
 {
     public async Task<IActionResult> Index(
         int? accountId, DateTime? from, DateTime? to, string? search, int? categoryId, CancellationToken cancellationToken)
@@ -57,6 +58,20 @@ public sealed class TransactionsController(ApplicationDbContext database) : Cont
         ViewData["Search"] = search;
 
         return View(await query.OrderByDescending(t => t.TransactionDate).ThenByDescending(t => t.Id).ToListAsync(cancellationToken));
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> SuggestCategory(string description, int accountId, TransactionType type, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(description) || accountId <= 0 || !Enum.IsDefined(type))
+            return BadRequest();
+        var category = await ruleService.SuggestAsync(description, accountId, type, cancellationToken);
+        return Json(new
+        {
+            categoryId = category?.Id,
+            categoryName = category?.Name,
+            suggestedType = TransactionRuleService.SuggestTransactionType(description)?.ToString()
+        });
     }
 
     public async Task<IActionResult> Create(int? accountId, CancellationToken cancellationToken)
