@@ -1,0 +1,45 @@
+@model BasicFinance.Web.Controllers.BudgetHistoryViewModel
+@{
+    ViewData["Title"] = "Budget history";
+}
+<section class="page-heading">
+    <div><p class="eyebrow">FINANCIAL PLANNING</p><h1>Budget history</h1><p class="page-description">Compare monthly planned budgets, rollover, and actual posted expenses over time.</p></div>
+    <a class="button button-secondary" asp-action="Index">Back to budgets</a>
+</section>
+<form method="get" asp-action="History" class="filter-bar">
+    <label>Months <select name="months">
+        @foreach (var value in new[] { 6, 12, 18, 24, 36 }) { <option value="@value" selected="@(value == Model.Months)">@value months</option> }
+    </select></label>
+    <button class="button button-secondary" type="submit">Update history</button>
+</form>
+<div class="summary-grid">
+    <article class="summary-card"><span>Periods shown</span><strong>@Model.Rows.Count</strong><small>Configured monthly budgets</small></article>
+    <article class="summary-card"><span>Total planned</span><strong>@Model.Rows.Sum(row => row.Planned).ToString("C")</strong><small>Across displayed periods</small></article>
+    <article class="summary-card"><span>Total actual</span><strong>@Model.Rows.Sum(row => row.Actual).ToString("C")</strong><small>Posted categorized expenses</small></article>
+</div>
+<section class="table-card">
+    @if (Model.Rows.Count == 0)
+    {
+        <p class="empty-state">No budget periods were found in this date range.</p>
+    }
+    else
+    {
+        <div class="table-scroll"><table>
+            <thead><tr><th>Month</th><th>Planned</th><th>Rollover</th><th>Adjusted</th><th>Actual</th><th>Remaining</th><th>Usage</th></tr></thead>
+            <tbody>
+            @foreach (var row in Model.Rows)
+            {
+                <tr>
+                    <td><a asp-action="Index" asp-route-year="@row.Year" asp-route-month="@row.Month">@row.PeriodName</a></td>
+                    <td>@row.Planned.ToString("C")</td>
+                    <td>@row.Rollover.ToString("C")</td>
+                    <td>@row.Adjusted.ToString("C")</td>
+                    <td>@row.Actual.ToString("C")</td>
+                    <td class="@(row.Remaining < 0 ? "text-danger" : "")">@row.Remaining.ToString("C")</td>
+                    <td>@(row.Adjusted > 0 ? (row.Actual / row.Adjusted * 100m).ToString("0") + "%" : "—")</td>
+                </tr>
+            }
+            </tbody>
+        </table></div>
+    }
+</section>
