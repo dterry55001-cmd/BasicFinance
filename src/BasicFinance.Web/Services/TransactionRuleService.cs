@@ -89,6 +89,20 @@ public sealed class TransactionRuleService(ApplicationDbContext database)
         return builder.ToString().Trim();
     }
 
+    /// <summary>Conservative transaction-type hint; callers must let the user confirm it.</summary>
+    public static TransactionType? SuggestTransactionType(string? description)
+    {
+        var value = NormalizeMerchantDescription(description);
+        if (value.Length == 0) return null;
+        if (new[] { "TRANSFER", "XFER", "ONLINE TRANSFER", "INTERNAL TRANSFER" }.Any(term => value.Contains(term, StringComparison.Ordinal)))
+            return TransactionType.Transfer;
+        if (new[] { "PAYROLL", "DIRECT DEPOSIT", "SALARY", "INTEREST PAYMENT", "DIVIDEND" }.Any(term => value.Contains(term, StringComparison.Ordinal)))
+            return TransactionType.Income;
+        if (new[] { "PURCHASE", "POS", "CARD", "GROCERY", "RESTAURANT", "PAYMENT", "WITHDRAWAL", "FEE" }.Any(term => value.Contains(term, StringComparison.Ordinal)))
+            return TransactionType.Expense;
+        return null;
+    }
+
     private static bool Matches(string candidate, string matchText, TransactionRuleMatchType matchType) =>
         matchType switch
         {
