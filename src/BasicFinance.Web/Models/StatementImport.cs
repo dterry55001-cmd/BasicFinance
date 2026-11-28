@@ -3,6 +3,7 @@ using System.ComponentModel.DataAnnotations;
 namespace BasicFinance.Web.Models;
 
 public enum StatementImportStatus { Preview, Completed, CompletedWithErrors }
+public enum StatementImportRowDecision { Undecided, MatchExisting, ImportAsNew, Skip }
 public enum StatementImportProfile
 {
     Unknown, UbsBrokerage, LifeSightRetirement, AtomicBanking,
@@ -83,4 +84,8 @@ public sealed class StatementImportRow
     public string? ValidationError { get; set; }
     public bool IsDuplicate { get; set; }
     public bool IsImported { get; set; }
+    public StatementImportRowDecision Decision { get; set; } = StatementImportRowDecision.Undecided;
+    public int? MatchedTransactionId { get; set; }
+    public FinancialTransaction? MatchedTransaction { get; set; }
+    public DateTime? ReconciledUtc { get; set; }
 }
