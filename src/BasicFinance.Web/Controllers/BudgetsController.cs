@@ -110,11 +110,49 @@ public sealed class BudgetsController(ApplicationDbContext database) : Controlle
             Month = selectedMonth,
             PeriodName = period?.Name ?? start.ToString("MMMM yyyy"),
             Lines = lines,
+            PreviousTotalPlanned = previousPeriod?.Lines.Sum(item => item.PlannedAmount) ?? 0m,
+            PreviousTotalActual = previousActuals.Values.Sum(),
             Alerts = alerts,
             AlertsEnabled = alertsEnabled,
             IsRecurring = period?.IsRecurring ?? false,
             RolloverEnabled = period?.RolloverEnabled ?? false
         });
+    }
+
+    public async Task<IActionResult> History(int months = 12, CancellationToken cancellationToken = default)
+    {
+        months = Math.Clamp(months, 3, 36);
+        var currentMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+        var firstMonth = currentMonth.AddMonths(-(months - 1));
+        var periods = await database.BudgetPeriods.AsNoTracking().Include(item => item.Lines)
+            .Where(item => item.CurrencyCode == "USD" && item.Year * 12 + item.Month >= firstMonth.Year * 12 + firstMonth.Month
+                && item.Year * 12 + item.Month <= currentMonth.Year * 12 + currentMonth.Month)
+            .OrderBy(item => item.Year).ThenBy(item => item.Month).ToListAsync(cancellationToken);
+        var actuals = await database.Transactions.AsNoTracking()
+            .Where(item => item.Type == TransactionType.Expense && item.CurrencyCode == "USD"
+                && item.TransactionDate >= firstMonth && item.TransactionDate < currentMonth.AddMonths(1)
+                && item.CategoryId != null && item.TransactionDate <= DateTime.Today)
+            .GroupBy(item => new { item.TransactionDate.Year, item.TransactionDate.Month })
+            .Select(group => new { group.Key.Year, group.Key.Month, Actual = group.Sum(item => item.Amount) })
+            .ToListAsync(cancellationToken);
+        var rows = periods.Select(period =>
+        {
+            var actual = actuals.FirstOrDefault(item => item.Year == period.Year && item.Month == period.Month)?.Actual ?? 0m;
+            var planned = period.Lines.Sum(item => item.PlannedAmount);
+            var rollover = period.Lines.Sum(item => item.RolloverAmount);
+            return new BudgetHistoryRowViewModel
+            {
+                Year = period.Year,
+                Month = period.Month,
+                PeriodName = period.Name,
+                Planned = planned,
+                Rollover = rollover,
+                Adjusted = planned + rollover,
+                Actual = actual,
+                Remaining = planned + rollover - actual
+            };
+        }).ToList();
+        return View(new BudgetHistoryViewModel { Months = months, Rows = rows });
     }
 
     [HttpPost, ValidateAntiForgeryToken]
@@ -292,7 +330,11 @@ public sealed class BudgetIndexViewModel
     public bool IsRecurring { get; set; }
     public bool RolloverEnabled { get; set; }
     public decimal TotalPlanned => Lines.Sum(x => x.PlannedAmount);
+    public decimal TotalAdjustedBudget => Lines.Sum(x => x.AdjustedBudget);
     public decimal TotalActual => Lines.Sum(x => x.ActualAmount);
+    public decimal TotalRemaining => TotalAdjustedBudget - TotalActual;
+    public decimal PreviousTotalPlanned { get; set; }
+    public decimal PreviousTotalActual { get; set; }
 }
 
 public sealed class BudgetLineViewModel
@@ -308,4 +350,21 @@ public sealed class BudgetLineViewModel
     public decimal AdjustedBudget => PlannedAmount + RolloverAmount;
     public string? Notes { get; set; }
     public decimal Remaining => AdjustedBudget - ActualAmount;
+}
+
+public sealed class BudgetHistoryViewModel
+{
+    public int Months { get; set; }
+    public List<BudgetHistoryRowViewModel> Rows { get; set; } = [];
+}
+public sealed class BudgetHistoryRowViewModel
+{
+    public int Year { get; set; }
+    public int Month { get; set; }
+    public string PeriodName { get; set; } = string.Empty;
+    public decimal Planned { get; set; }
+    public decimal Rollover { get; set; }
+    public decimal Adjusted { get; set; }
+    public decimal Actual { get; set; }
+    public decimal Remaining { get; set; }
 }
