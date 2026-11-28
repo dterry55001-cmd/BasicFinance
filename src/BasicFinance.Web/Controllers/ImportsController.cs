@@ -444,6 +444,43 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
         _ => false
     };
 
+    [HttpGet]
+    public async Task<IActionResult> ErrorReport(int id, CancellationToken cancellationToken)
+    {
+        var batch = await database.StatementImports.AsNoTracking()
+            .Include(x => x.Account).Include(x => x.Rows)
+            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (batch is null) return NotFound();
+
+        static string Csv(string? value)
+        {
+            var text = value ?? string.Empty;
+            return "\"" + text.Replace("\"", "\"\"") + "\"";
+        }
+
+        var builder = new System.Text.StringBuilder();
+        builder.AppendLine("ImportId,FileName,Account,Profile,RowNumber,TransactionDate,Description,SourceAmount,Error,RequiresReview,IsDuplicate");
+        foreach (var row in batch.Rows.Where(row => row.ValidationError is not null || row.RequiresReview || row.IsDuplicate)
+                     .OrderBy(row => row.RowNumber))
+        {
+            builder.Append(batch.Id).Append(',')
+                .Append(Csv(batch.FileName)).Append(',')
+                .Append(Csv(batch.Account.Name)).Append(',')
+                .Append(Csv(batch.Profile.ToString())).Append(',')
+                .Append(row.RowNumber).Append(',')
+                .Append(Csv(row.TransactionDate?.ToString("yyyy-MM-dd"))).Append(',')
+                .Append(Csv(row.Description)).Append(',')
+                .Append(Csv(row.SourceSignedAmount?.ToString(System.Globalization.CultureInfo.InvariantCulture))).Append(',')
+                .Append(Csv(row.ValidationError)).Append(',')
+                .Append(row.RequiresReview).Append(',')
+                .Append(row.IsDuplicate).AppendLine();
+        }
+
+        var bytes = System.Text.Encoding.UTF8.GetPreamble()
+            .Concat(System.Text.Encoding.UTF8.GetBytes(builder.ToString())).ToArray();
+        return File(bytes, "text/csv; charset=utf-8", $"statement-import-{id}-issues.csv");
+    }
+
     public async Task<IActionResult> Details(int id, CancellationToken cancellationToken)
     {
         var batch = await database.StatementImports.AsNoTracking().Include(x => x.Account)
