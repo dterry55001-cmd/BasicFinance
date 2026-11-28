@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BasicFinance.Web.Controllers;
 
-public sealed class CashFlowController(ApplicationDbContext database, CashFlowForecastService forecastService) : Controller
+public sealed class CashFlowController(ApplicationDbContext database, CashFlowForecastService forecastService, AccountBalanceService accountBalanceService) : Controller
 {
     public async Task<IActionResult> Index(string period = "month", int months = 6, int days = 30, int weeks = 12, CancellationToken cancellationToken = default)
     {
@@ -23,26 +23,11 @@ public sealed class CashFlowController(ApplicationDbContext database, CashFlowFo
             .Where(x => x.CurrencyCode == "USD" && x.TransactionDate <= DateTime.Today)
             .ToListAsync(cancellationToken);
 
-        var openingCash = accounts.Sum(account =>
+        var openingCash = 0m;
+        foreach (var account in accounts)
         {
-            var balance = account.OpeningBalance;
-            foreach (var transaction in transactions)
-            {
-                if (transaction.AccountId == account.Id)
-                {
-                    balance += transaction.Type switch
-                    {
-                        TransactionType.Income or TransactionType.Deposit => transaction.Amount,
-                        TransactionType.Expense or TransactionType.Withdrawal => -transaction.Amount,
-                        TransactionType.Transfer => -transaction.Amount,
-                        _ => 0m
-                    };
-                }
-                if (transaction.RelatedAccountId == account.Id && transaction.Type == TransactionType.Transfer)
-                    balance += transaction.Amount;
-            }
-            return balance;
-        });
+            openingCash += await accountBalanceService.GetBalanceAtAsync(account.Id, DateTime.Today, cancellationToken);
+        }
 
         var schedules = await database.RecurringCashFlows.AsNoTracking()
             .Include(x => x.Account)
