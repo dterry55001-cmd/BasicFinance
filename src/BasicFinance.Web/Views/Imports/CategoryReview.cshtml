@@ -1,0 +1,48 @@
+@model BasicFinance.Web.ViewModels.ImportedTransactionReviewViewModel
+@using BasicFinance.Web.Models
+@{ ViewData["Title"] = "Categorize imported transactions"; }
+<section class="page-heading">
+    <div><p class="eyebrow">STATEMENT IMPORTS</p><h1>Category review</h1><p class="page-description">Review uncategorized rows in open statement imports. Suggestions are optional and nothing is posted to the ledger from this queue.</p></div>
+    <a class="button button-secondary" asp-action="Index">Import history</a>
+</section>
+@if (Model.Items.Count == 0)
+{
+    <section class="empty-state"><h2>Nothing needs categorization</h2><p>There are no eligible uncategorized rows in open statement imports.</p></section>
+}
+else
+{
+    <div class="toolbar"><span class="muted">@Model.Items.Count row(s) awaiting category review (maximum 500 shown)</span></div>
+    <div class="table-card"><div class="table-scroll"><table>
+        <thead><tr><th>Statement</th><th>Date</th><th>Description</th><th>Amount</th><th>Suggestion</th><th>Assign category</th></tr></thead>
+        <tbody>
+        @foreach (var item in Model.Items)
+        {
+            var row = item.Row;
+            <tr>
+                <td><a asp-action="Preview" asp-route-id="@row.StatementImportId">@row.StatementImport.FileName</a><div class="table-subtext">@row.StatementImport.Account.Name</div></td>
+                <td>@row.TransactionDate?.ToString("MMM d, yyyy")</td>
+                <td>@row.Description<div class="table-subtext">@row.Type · row @row.RowNumber</div></td>
+                <td>@row.Amount.ToString("N2") @row.StatementImport.Account.CurrencyCode</td>
+                <td>@(item.SuggestedCategory?.Name ?? "No suggestion")</td>
+                <td>
+                    <form asp-action="SaveCategoryMapping" method="post" class="table-actions">
+                        <input type="hidden" name="id" value="@row.StatementImportId" />
+                        <input type="hidden" name="rowId" value="@row.Id" />
+                        <select name="categoryId" asp-items="ViewBag.Categories"><option value="">Choose category</option></select>
+                        <button class="button button-secondary" type="submit">Apply</button>
+                    </form>
+                    @if (item.SuggestedCategory is not null)
+                    {
+                        <form asp-action="SaveCategoryMapping" method="post" class="table-actions">
+                            <input type="hidden" name="id" value="@row.StatementImportId" />
+                            <input type="hidden" name="rowId" value="@row.Id" />
+                            <input type="hidden" name="categoryId" value="@item.SuggestedCategory.Id" />
+                            <button class="text-button" type="submit">Accept suggestion</button>
+                        </form>
+                    }
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table></div></div>
+}
