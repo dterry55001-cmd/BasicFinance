@@ -3,12 +3,18 @@
 @using Microsoft.AspNetCore.Mvc.Rendering
 @{
     ViewData["Title"] = "Import preview";
-    var valid = Model.Rows.Count(x => x.ValidationError is null && !x.IsDuplicate && !x.IsImported && !x.RequiresReview);
+    var valid = Model.Rows.Count(x => x.ValidationError is null && !x.IsImported && !x.RequiresReview &&
+        x.Decision is not StatementImportRowDecision.MatchExisting and not StatementImportRowDecision.Skip &&
+        (!x.IsDuplicate || x.Decision == StatementImportRowDecision.ImportAsNew));
     var errors = Model.Rows.Count(x => x.ValidationError is not null);
-    var duplicates = Model.Rows.Count(x => x.IsDuplicate);
+    var duplicates = Model.Rows.Count(x => x.IsDuplicate && x.Decision == StatementImportRowDecision.Undecided);
+    var matched = Model.Rows.Count(x => x.Decision == StatementImportRowDecision.MatchExisting);
+    var skipped = Model.Rows.Count(x => x.Decision == StatementImportRowDecision.Skip);
     var review = Model.Rows.Count(x => x.RequiresReview && x.ValidationError is null);
     var categorized = Model.Rows.Count(x => x.CategoryId.HasValue);
-    var uncategorized = Model.Rows.Count(x => x.ValidationError is null && !x.IsDuplicate && !x.IsImported && !x.CategoryId.HasValue);
+    var uncategorized = Model.Rows.Count(x => x.ValidationError is null && !x.IsImported && !x.RequiresReview &&
+        x.Decision is not StatementImportRowDecision.MatchExisting and not StatementImportRowDecision.Skip &&
+        (!x.IsDuplicate || x.Decision == StatementImportRowDecision.ImportAsNew) && !x.CategoryId.HasValue);
 }
 <section class="page-heading">
     <div>
@@ -28,7 +34,9 @@
     <div class="summary-card"><span>Ready to import</span><strong>@valid</strong></div>
     <div class="summary-card"><span>Categories assigned</span><strong>@categorized</strong></div>
     <div class="summary-card"><span>Needs a category</span><strong>@uncategorized</strong></div>
-    <div class="summary-card"><span>Duplicates</span><strong>@duplicates</strong></div>
+    <div class="summary-card"><span>Possible duplicates</span><strong>@duplicates</strong></div>
+    <div class="summary-card"><span>Matched existing</span><strong>@matched</strong></div>
+    <div class="summary-card"><span>Skipped</span><strong>@skipped</strong></div>
     <div class="summary-card"><span>Needs review / errors</span><strong>@(review + errors)</strong></div>
 </div>
 @if (Model.Status == StatementImportStatus.Preview)
@@ -96,7 +104,7 @@ else
             @foreach (var row in Model.Rows.OrderBy(x => x.RowNumber))
             {
                 var categoryState = row.CategorySuggestedByRule ? "suggested" : row.CategoryId.HasValue ? "assigned" : "uncategorized";
-                var importState = row.ValidationError is not null ? "error" : row.IsDuplicate ? "duplicate" : row.IsImported ? "imported" : row.RequiresReview ? "review" : "ready";
+                var importState = row.ValidationError is not null ? "error" : row.Decision == StatementImportRowDecision.MatchExisting ? "matched" : row.Decision == StatementImportRowDecision.Skip ? "skipped" : row.IsDuplicate && row.Decision != StatementImportRowDecision.ImportAsNew ? "duplicate" : row.IsImported ? "imported" : row.RequiresReview ? "review" : "ready";
                 <tr data-category-state="@categoryState" data-import-state="@importState">
                     <td>@row.RowNumber</td>
                     <td>
@@ -146,7 +154,8 @@ else
                     </td>
                     <td>
                         @if (row.ValidationError is not null) { <span class="status-error">Error: @row.ValidationError</span> }
-                        else if (row.IsDuplicate) { <span class="status-warning">Duplicate — skipped</span> }
+                        else if (row.Decision == StatementImportRowDecision.MatchExisting) { <span class="status-success">Matched to transaction #@row.MatchedTransactionId</span> }
+                        else if (row.Decision == StatementImportRowDecision.Skip) { <span class="status-warning">Skipped by user</span> }
                         else if (row.IsImported) { <span class="status-success">Imported</span> }
                         else if (row.RequiresReview)
                         {
@@ -168,6 +177,35 @@ else
                             }
                         }
                         else { <span class="status-ready">Ready</span> }
+                        @if (Model.Status == StatementImportStatus.Preview && row.ValidationError is null && !row.RequiresReview && !row.IsImported)
+                        {
+                            var candidateMap = (IDictionary<int, List<FinancialTransaction>>)ViewBag.ReconciliationCandidates;
+                            var candidates = candidateMap.TryGetValue(row.Id, out var options) ? options : new List<FinancialTransaction>();
+                            <form asp-action="SaveReconciliationDecision" asp-route-id="@Model.Id" method="post" class="row-review-form">
+                                <input type="hidden" name="rowId" value="@row.Id" />
+                                <label class="visually-hidden" for="decision-@row.Id">Decision for statement row @row.RowNumber</label>
+                                <select id="decision-@row.Id" name="decision" required>
+                                    <option value="Undecided" selected="@(row.Decision == StatementImportRowDecision.Undecided)" disabled>Choose action</option>
+                                    <option value="MatchExisting" selected="@(row.Decision == StatementImportRowDecision.MatchExisting)">Match existing</option>
+                                    <option value="ImportAsNew" selected="@(row.Decision == StatementImportRowDecision.ImportAsNew)">Import as new</option>
+                                    <option value="Skip" selected="@(row.Decision == StatementImportRowDecision.Skip)">Skip row</option>
+                                </select>
+                                @if (candidates.Count > 0)
+                                {
+                                    <label class="visually-hidden" for="match-@row.Id">Existing transaction match</label>
+                                    <select id="match-@row.Id" name="matchedTransactionId">
+                                        <option value="">Choose existing transaction</option>
+                                        @foreach (var candidate in candidates)
+                                        {
+                                            <option value="@candidate.Id" selected="@(row.MatchedTransactionId == candidate.Id)">
+                                                #@candidate.Id · @candidate.TransactionDate.ToString("MMM d") · @candidate.Description · @candidate.Amount.ToString("N2")
+                                            </option>
+                                        }
+                                    </select>
+                                }
+                                <button type="submit" class="button button-secondary">Save decision</button>
+                            </form>
+                        }
                     </td>
                 </tr>
             }
