@@ -10,6 +10,7 @@
     var duplicates = Model.Rows.Count(x => x.IsDuplicate && x.Decision == StatementImportRowDecision.Undecided);
     var matched = Model.Rows.Count(x => x.Decision == StatementImportRowDecision.MatchExisting);
     var skipped = Model.Rows.Count(x => x.Decision == StatementImportRowDecision.Skip);
+    var confirmable = valid + matched + skipped;
     var review = Model.Rows.Count(x => x.RequiresReview && x.ValidationError is null);
     var categorized = Model.Rows.Count(x => x.CategoryId.HasValue);
     var uncategorized = Model.Rows.Count(x => x.ValidationError is null && !x.IsImported && !x.RequiresReview &&
@@ -42,7 +43,7 @@
 @if (Model.Status == StatementImportStatus.Preview)
 {
     <div class="notice">
-        Review the rows below. Only valid, non-duplicate rows that do not require additional review will be posted after confirmation.
+        Review each row and choose whether to match an existing transaction, import it as new, or skip it. Only approved new rows are posted; matched rows are linked without creating a second transaction.
         @if (uncategorized > 0) { <strong>@uncategorized transaction(s) still need a category.</strong> They can be imported, but assigning categories improves budget totals and spending reports. }
     </div>
 }
@@ -74,6 +75,8 @@ else
                 <option value="duplicate">Duplicate</option>
                 <option value="error">Error</option>
                 <option value="imported">Imported</option>
+                <option value="matched">Matched existing</option>
+                <option value="skipped">Skipped</option>
             </select>
         </div>
     </div>
@@ -216,8 +219,8 @@ else
 </div>
 @if (Model.Status == StatementImportStatus.Preview)
 {
-    <form asp-action="Confirm" asp-route-id="@Model.Id" method="post" class="form-actions confirm-import" onsubmit="return confirm('Import all valid, non-duplicate rows into the selected account?');">
-        <button type="submit" class="button button-primary" disabled="@(valid == 0)">Confirm import (@valid rows)</button>
+    <form asp-action="Confirm" asp-route-id="@Model.Id" method="post" class="form-actions confirm-import" onsubmit="return confirm('Finalize the approved statement rows? New transactions will be imported, matched rows linked, and skipped rows excluded.');">
+        <button type="submit" class="button button-primary" disabled="@(confirmable == 0)">Finalize import (@valid new transactions · @matched matched · @skipped skipped)</button>
         <a class="button button-secondary" asp-action="Index">Cancel</a>
     </form>
 }
