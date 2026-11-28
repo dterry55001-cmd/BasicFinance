@@ -94,11 +94,21 @@ public sealed class TransactionRuleService(ApplicationDbContext database)
     {
         var value = NormalizeMerchantDescription(description);
         if (value.Length == 0) return null;
-        if (new[] { "TRANSFER", "XFER", "ONLINE TRANSFER", "INTERNAL TRANSFER" }.Any(term => value.Contains(term, StringComparison.Ordinal)))
+        var tokens = value.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
+
+        if (tokens.Overlaps(["TRANSFER", "XFER"]))
             return TransactionType.Transfer;
-        if (new[] { "PAYROLL", "DIRECT DEPOSIT", "SALARY", "INTEREST PAYMENT", "DIVIDEND" }.Any(term => value.Contains(term, StringComparison.Ordinal)))
+        if (value.Contains("ONLINE TRANSFER", StringComparison.Ordinal)
+            || value.Contains("INTERNAL TRANSFER", StringComparison.Ordinal))
+            return TransactionType.Transfer;
+
+        if (tokens.Overlaps(["PAYROLL", "SALARY", "DEPOSIT", "DIVIDEND"]))
             return TransactionType.Income;
-        if (new[] { "PURCHASE", "POS", "CARD", "GROCERY", "RESTAURANT", "PAYMENT", "WITHDRAWAL", "FEE" }.Any(term => value.Contains(term, StringComparison.Ordinal)))
+        if (value.Contains("DIRECT DEPOSIT", StringComparison.Ordinal)
+            || value.Contains("INTEREST PAYMENT", StringComparison.Ordinal))
+            return TransactionType.Income;
+
+        if (tokens.Overlaps(["PURCHASE", "POS", "CARD", "GROCERY", "RESTAURANT", "PAYMENT", "WITHDRAWAL", "FEE"]))
             return TransactionType.Expense;
         return null;
     }
