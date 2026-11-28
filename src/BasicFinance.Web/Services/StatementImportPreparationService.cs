@@ -60,6 +60,36 @@ public sealed class StatementImportPreparationService(
             mapping => mapping.TransactionCategory,
             StringComparer.OrdinalIgnoreCase);
 
+        var validDates = parsedRows.Where(row => row.TransactionDate.HasValue)
+            .Select(row => row.TransactionDate!.Value.Date).ToArray();
+        var existingTransactions = validDates.Length == 0
+            ? []
+            : await database.Transactions.AsNoTracking()
+                .Where(transaction => transaction.AccountId == account.Id
+                    && transaction.TransactionDate >= validDates.Min()
+                    && transaction.TransactionDate <= validDates.Max())
+                .Select(transaction => new
+                {
+                    transaction.TransactionDate,
+                    transaction.Amount,
+                    transaction.Type,
+                    transaction.Description,
+                    transaction.ImportFingerprint
+                })
+                .ToListAsync(cancellationToken);
+
+        var existingFingerprints = existingTransactions
+            .Where(transaction => !string.IsNullOrWhiteSpace(transaction.ImportFingerprint))
+            .Select(transaction => transaction.ImportFingerprint!)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var existingSignatures = existingTransactions.Select(transaction => new
+        {
+            transaction.TransactionDate,
+            transaction.Amount,
+            transaction.Type,
+            Merchant = TransactionRuleService.NormalizeMerchantDescription(transaction.Description)
+        }).ToList();
+
         var seenInFile = new HashSet<string>(StringComparer.Ordinal);
         foreach (var parsed in parsedRows)
         {
@@ -84,9 +114,22 @@ public sealed class StatementImportPreparationService(
                     || await database.StatementImportRows.AnyAsync(
                         existing => existing.DuplicateFingerprint == row.DuplicateFingerprint && existing.IsImported,
                         cancellationToken)
-                    || await database.Transactions.AnyAsync(
-                        existing => existing.ImportFingerprint == row.DuplicateFingerprint,
-                        cancellationToken);
+                    || existingFingerprints.Contains(row.DuplicateFingerprint);
+            }
+
+            // Secondary reconciliation protects legacy/manual ledger entries that
+            // predate import fingerprints. Only a complete, unambiguous signature
+            // is auto-skipped; similar but non-identical entries remain reviewable.
+            if (!row.IsDuplicate && row.TransactionDate.HasValue)
+            {
+                var merchant = TransactionRuleService.NormalizeMerchantDescription(row.Description);
+                var matches = existingSignatures.Where(existing =>
+                    existing.TransactionDate.Date == row.TransactionDate.Value.Date
+                    && existing.Amount == row.Amount
+                    && existing.Type == row.Type
+                    && merchant.Length > 0
+                    && existing.Merchant == merchant).Take(2).Count();
+                row.IsDuplicate = matches == 1;
             }
             import.Rows.Add(row);
         }
