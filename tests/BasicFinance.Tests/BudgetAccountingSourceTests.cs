@@ -2,6 +2,8 @@ using BasicFinance.Web.Controllers;
 using BasicFinance.Web.Data;
 using BasicFinance.Web.Models;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -198,7 +200,10 @@ public sealed class BudgetAccountingSourceTests
             });
         await database.SaveChangesAsync();
 
-        var controller = new BudgetsController(database);
+        var controller = new BudgetsController(database)
+        {
+            TempData = new TempDataDictionary(new DefaultHttpContext(), new InMemoryTempDataProvider())
+        };
         var result = await controller.CopyPreviousMonth(today.Year, today.Month, CancellationToken.None);
 
         Assert.IsType<RedirectToActionResult>(result);
