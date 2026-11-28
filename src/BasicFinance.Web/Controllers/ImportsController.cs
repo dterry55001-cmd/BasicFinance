@@ -30,7 +30,7 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
         PopulateProfiles(profile);
         var account = await database.Accounts.FirstOrDefaultAsync(x => x.Id == accountId && x.Status != AccountStatus.Archived, cancellationToken);
         if (account is null) ModelState.AddModelError(nameof(accountId), "Choose an existing, non-archived account.");
-        if (file is null || file.Length == 0) ModelState.AddModelError("file", "Choose a CSV statement file.");
+        if (file is null || file.Length == 0) ModelState.AddModelError("file", "Choose a statement file.");
         if (file is not null && file.Length > 10_000_000) ModelState.AddModelError("file", "The file must be 10 MB or smaller.");
         var extension = file is null ? string.Empty : Path.GetExtension(file.FileName);
         var isOfx = extension.Equals(".ofx", StringComparison.OrdinalIgnoreCase)
