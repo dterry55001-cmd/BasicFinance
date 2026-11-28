@@ -43,6 +43,16 @@ public sealed class FinancialPlanningDataProvider(ApplicationDbContext database,
         sources.Add(new("Accounts", accounts.Count == 0 ? PlanningSourceStatus.Missing : PlanningSourceStatus.Available, retrievedUtc,
             accounts.Count == 0 ? "No active accounts were found." : null));
 
+        var currencyMismatchCount = await database.Transactions.AsNoTracking()
+            .Where(transaction => transaction.TransactionDate <= cutoff
+                && (transaction.Account.CurrencyCode != transaction.CurrencyCode
+                    || (transaction.RelatedAccountId.HasValue
+                        && transaction.RelatedAccount != null
+                        && transaction.RelatedAccount.CurrencyCode != transaction.CurrencyCode)))
+            .CountAsync(cancellationToken);
+        if (currencyMismatchCount > 0)
+            warnings.Add($"{currencyMismatchCount} ledger transaction(s) have a currency that does not match one or more linked accounts. These entries are excluded from affected account balances until corrected; no implicit currency conversion is applied.");
+
         var debts = accountInputs.Where(x => x.AccountType is AccountType.Debt or AccountType.CreditCard)
             .Select(x => new PlanningDebtInput(x.AccountId, x.Name, accounts.Single(a => a.Id == x.AccountId).DebtType,
                 x.CurrencyCode, x.Balance, x.InterestRatePercent, x.MinimumPayment, x.PaymentDueDay)).ToArray();

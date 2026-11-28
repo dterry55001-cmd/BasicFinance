@@ -45,6 +45,8 @@ public sealed class FinancialPlanningDataProviderTests
         Assert.Equal(150m, result.Accounts[0].Balance);
         Assert.Empty(result.Debts);
         Assert.Contains(result.Sources, x => x.SourceName == "Accounts" && x.Status == PlanningSourceStatus.Available);
+        Assert.Contains(result.Warnings, warning => warning.Contains("currency that does not match"));
+
     }
 
     [Fact]
@@ -457,4 +459,37 @@ public sealed class FinancialPlanningDataProviderTests
             entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted));
     }
 
+
+    [Fact]
+    public async Task GetPlanningDataAsync_WarnsWhenLedgerCurrencyDoesNotMatchLinkedAccount()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options;
+        await using var db = new ApplicationDbContext(options);
+        await db.Database.EnsureCreatedAsync();
+        var account = new BasicFinance.Web.Models.Account
+        {
+            Name = "USD checking", Type = BasicFinance.Web.Models.AccountType.Checking,
+            CurrencyCode = "USD", OpeningBalance = 100m
+        };
+        db.Accounts.Add(account);
+        await db.SaveChangesAsync();
+        db.Transactions.Add(new BasicFinance.Web.Models.FinancialTransaction
+        {
+            AccountId = account.Id, Type = BasicFinance.Web.Models.TransactionType.Income,
+            Description = "Invalid foreign currency ledger row", Amount = 500m,
+            CurrencyCode = "EUR", TransactionDate = new DateTime(2026, 11, 27)
+        });
+        await db.SaveChangesAsync();
+
+        var provider = new FinancialPlanningDataProvider(db, new AccountBalanceService(db));
+        var result = await provider.GetPlanningDataAsync(new DateOnly(2026, 11, 27), "USD");
+
+        Assert.Equal(100m, Assert.Single(result.Accounts).Balance);
+        Assert.Contains(result.Warnings, warning => warning.Contains("1 ledger transaction"));
+        Assert.Contains(result.Warnings, warning => warning.Contains("excluded from affected account balances"));
+        Assert.Empty(db.ChangeTracker.Entries().Where(entry =>
+            entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted));
+    }
 }

@@ -25,7 +25,7 @@ Financial Planning, dashboards, forecasts, and reports are read models. They may
 7. Treat recurring savings and cash-flow schedules as forecasts only until a corresponding transaction is posted and reconciled.
 8. Exclude transfers from income and expense totals. Apply each transfer once to each side of the account balance.
 9. Keep dashboards and planning providers read-only with respect to source records.
-10. Surface missing source data and currency mismatches as warnings; do not silently substitute zero or infer conversion rates.
+10. Surface missing source data and currency mismatches as warnings; do not silently substitute zero or infer conversion rates. Ledger transactions whose currency differs from either linked account are excluded from that account's calculated balance and surfaced as reconciliation warnings.
 
 ## Validation coverage
 
