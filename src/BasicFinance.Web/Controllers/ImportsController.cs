@@ -148,7 +148,7 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
         foreach (var row in batch.Rows.Where(x =>
             x.ValidationError is null && !x.IsImported && !x.RequiresReview &&
             x.Decision is not StatementImportRowDecision.MatchExisting and not StatementImportRowDecision.Skip &&
-            !x.IsDuplicate))
+            (!x.IsDuplicate || x.Decision == StatementImportRowDecision.ImportAsNew)))
         {
             var key = $"{row.TransactionDate:yyyy-MM-dd}|{row.Amount}|{row.Description.Trim()}";
             // Recheck both the durable import fingerprint and the legacy
@@ -221,7 +221,7 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
                 : StatementImportStatus.Completed;
         batch.CompletedUtc = batch.Status == StatementImportStatus.Preview ? null : DateTime.UtcNow;
         await database.SaveChangesAsync(cancellationToken);
-        TempData["SuccessMessage"] = $"Import processing saved. {batch.Rows.Count(x => x.IsImported)} transaction(s) added; {batch.Rows.Count(x => x.IsDuplicate)} duplicate(s) skipped; {batch.Rows.Count(x => x.RequiresReview)} row(s) remain for review.";
+        TempData["SuccessMessage"] = $"Import processing saved. {batch.Rows.Count(x => x.IsImported)} transaction(s) added; {batch.Rows.Count(x => x.Decision == StatementImportRowDecision.MatchExisting)} matched to existing transactions; {batch.Rows.Count(x => x.Decision == StatementImportRowDecision.Skip)} row(s) skipped by choice; {batch.Rows.Count(x => x.IsDuplicate && x.Decision == StatementImportRowDecision.Undecided)} duplicate(s) skipped; {batch.Rows.Count(x => x.RequiresReview)} row(s) remain for review.";
         return RedirectToAction(nameof(Details), new { id });
     }
 
