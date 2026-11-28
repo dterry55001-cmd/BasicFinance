@@ -130,6 +130,26 @@ public sealed class InstitutionStatementParserTests
         Assert.Contains("PostingDate", columns);
         Assert.Contains("SettlementDate", columns);
         Assert.Contains("RequiresReview", columns);
+        Assert.Contains("Decision", columns);
+        Assert.Contains("MatchedTransactionId", columns);
+        Assert.Contains("ReconciledUtc", columns);
+
+        var hasMatchedTransactionForeignKey = false;
+        await using (var foreignKeyCommand = connection.CreateCommand())
+        {
+            foreignKeyCommand.CommandText = "PRAGMA foreign_key_list('StatementImportRows');";
+            await using var foreignKeyReader = await foreignKeyCommand.ExecuteReaderAsync();
+            while (await foreignKeyReader.ReadAsync())
+            {
+                if (foreignKeyReader.GetString(2) == "Transactions" &&
+                    foreignKeyReader.GetString(3) == "MatchedTransactionId" &&
+                    foreignKeyReader.GetString(4) == "Id" &&
+                    foreignKeyReader.GetString(6).Equals("RESTRICT", StringComparison.OrdinalIgnoreCase))
+                    hasMatchedTransactionForeignKey = true;
+            }
+        }
+        Assert.True(hasMatchedTransactionForeignKey);
+
         var accountColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         await using var accountCommand = connection.CreateCommand();
         accountCommand.CommandText = "PRAGMA table_info('Accounts');";
