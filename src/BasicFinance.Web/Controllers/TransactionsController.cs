@@ -61,16 +61,84 @@ public sealed class TransactionsController(ApplicationDbContext database, Transa
     }
 
     [HttpGet]
-    public async Task<IActionResult> SuggestCategory(string description, int accountId, TransactionType type, CancellationToken cancellationToken)
+    public async Task<IActionResult> SuggestCategory(
+        string description, int accountId, TransactionType type, int? categoryId,
+        decimal? amount, DateTime? transactionDate, string? currencyCode,
+        CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(description) || accountId <= 0 || !Enum.IsDefined(type))
             return BadRequest();
+
         var category = await ruleService.SuggestAsync(description, accountId, type, cancellationToken);
+        var source = "rule";
+        if (category is null && type is TransactionType.Expense or TransactionType.Withdrawal)
+        {
+            var normalized = TransactionRuleService.NormalizeMerchantDescription(description);
+            var recent = await database.Transactions.AsNoTracking()
+                .Where(item => item.AccountId == accountId && item.Type == type
+                    && item.CategoryId != null && item.TransactionDate >= DateTime.Today.AddMonths(-12))
+                .OrderByDescending(item => item.TransactionDate).Take(300)
+                .Select(item => new { item.Description, item.CategoryId })
+                .ToListAsync(cancellationToken);
+            var historical = recent
+                .Where(item => TransactionRuleService.NormalizeMerchantDescription(item.Description) == normalized)
+                .GroupBy(item => item.CategoryId)
+                .OrderByDescending(group => group.Count())
+                .FirstOrDefault();
+            if (historical is not null)
+            {
+                category = await database.TransactionCategories.AsNoTracking()
+                    .FirstOrDefaultAsync(item => item.Id == historical.Key && item.IsActive, cancellationToken);
+                source = "transaction-history";
+            }
+        }
+
+        var selectedCategoryId = categoryId ?? category?.Id;
+        object? budgetImpact = null;
+        var date = (transactionDate ?? DateTime.Today).Date;
+        if (selectedCategoryId.HasValue && type is TransactionType.Expense or TransactionType.Withdrawal)
+        {
+            var selectedCategory = await database.TransactionCategories.AsNoTracking()
+                .FirstOrDefaultAsync(item => item.Id == selectedCategoryId.Value, cancellationToken);
+            if (selectedCategory?.Type == TransactionCategoryType.Expense)
+            {
+                var period = await database.BudgetPeriods.AsNoTracking().Include(item => item.Lines)
+                    .FirstOrDefaultAsync(item => item.Year == date.Year && item.Month == date.Month
+                        && item.CurrencyCode == (currencyCode ?? "USD").ToUpper(), cancellationToken);
+                var line = period?.Lines.FirstOrDefault(item => item.CategoryId == selectedCategoryId.Value);
+                var spent = await database.Transactions.AsNoTracking()
+                    .Where(item => item.Type == TransactionType.Expense
+                        && item.CategoryId == selectedCategoryId.Value
+                        && item.CurrencyCode == (currencyCode ?? "USD").ToUpper()
+                        && item.TransactionDate >= new DateTime(date.Year, date.Month, 1)
+                        && item.TransactionDate < new DateTime(date.Year, date.Month, 1).AddMonths(1)
+                        && item.TransactionDate <= DateTime.Today)
+                    .SumAsync(item => (decimal?)item.Amount, cancellationToken) ?? 0m;
+                if (line is not null)
+                {
+                    var adjusted = line.PlannedAmount + line.RolloverAmount;
+                    budgetImpact = new
+                    {
+                        categoryName = selectedCategory.Name,
+                        planned = line.PlannedAmount,
+                        rollover = line.RolloverAmount,
+                        spent,
+                        remainingBefore = adjusted - spent,
+                        remainingAfter = adjusted - spent - (amount ?? 0m),
+                        proposedAmount = amount ?? 0m,
+                        period = date.ToString("MMMM yyyy")
+                    };
+                }
+            }
+        }
+
         return Json(new
         {
             categoryId = category?.Id,
             categoryName = category?.Name,
-            suggestedType = TransactionRuleService.SuggestTransactionType(description)?.ToString()
+            suggestionSource = category is null ? null : source,
+            suggestedType = TransactionRuleService.SuggestTransactionType(description)?.ToString(),
+            budgetImpact
         });
     }
 
