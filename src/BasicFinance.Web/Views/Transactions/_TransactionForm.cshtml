@@ -7,6 +7,7 @@
     <div class="form-field"><label asp-for="RelatedAccountId"></label><select asp-for="RelatedAccountId" asp-items="ViewBag.Accounts"><option value="">Not applicable</option></select><span asp-validation-for="RelatedAccountId" class="field-error"></span><small>Only required for transfers. Source and destination must use the same currency.</small></div>
     <div class="form-field"><label asp-for="Description"></label><input asp-for="Description" /><span asp-validation-for="Description" class="field-error"></span><small id="category-suggestion" aria-live="polite">Enter a description for a category suggestion.</small></div>
     <div class="form-field"><label asp-for="CategoryId"></label><select asp-for="CategoryId" asp-items="ViewBag.Categories"><option value="">Choose category</option></select><span asp-validation-for="CategoryId" class="field-error"></span><small>Choose a category that matches the transaction type.</small></div>
+    <div class="form-field" id="budget-impact" aria-live="polite"><small>Budget impact will appear for a budgeted expense category.</small></div>
     <div class="form-field"><label asp-for="Amount"></label><input asp-for="Amount" type="number" min="0.01" step="0.01" /><span asp-validation-for="Amount" class="field-error"></span></div>
     <div class="form-field"><label asp-for="CurrencyCode"></label><input asp-for="CurrencyCode" maxlength="3" /><span asp-validation-for="CurrencyCode" class="field-error"></span></div>
     <div class="form-field"><label asp-for="TransactionDate"></label><input asp-for="TransactionDate" type="date" /><span asp-validation-for="TransactionDate" class="field-error"></span></div>
@@ -22,14 +23,18 @@
     const type = document.getElementById('Type');
     const category = document.getElementById('CategoryId');
     const status = document.getElementById('category-suggestion');
-    if (!description || !account || !type || !category || !status) return;
+    const amount = document.getElementById('Amount');
+    const date = document.getElementById('TransactionDate');
+    const currency = document.getElementById('CurrencyCode');
+    const impact = document.getElementById('budget-impact');
+    if (!description || !account || !type || !category || !status || !amount || !date || !impact) return;
     let controller;
     const suggest = async () => {
         if (!description.value.trim() || !account.value) return;
         controller?.abort();
         controller = new AbortController();
         try {
-            const query = new URLSearchParams({ description: description.value, accountId: account.value, type: type.value });
+            const query = new URLSearchParams({ description: description.value, accountId: account.value, type: type.value, categoryId: category.value, amount: amount.value, transactionDate: date.value, currencyCode: currency?.value || 'USD' });
             const response = await fetch('/Transactions/SuggestCategory?' + query, { signal: controller.signal });
             if (!response.ok) return;
             const result = await response.json();
@@ -38,6 +43,24 @@
                 status.textContent = 'Suggested category: ' + result.categoryName + '. Review before saving.';
             }
             if (result.suggestedType) status.textContent += ' Possible transaction type: ' + result.suggestedType + '. Confirm manually.';
+            impact.replaceChildren();
+            if (result.budgetImpact) {
+                const data = result.budgetImpact;
+                const heading = document.createElement('strong');
+                heading.textContent = data.categoryName + ' budget impact · ' + data.period;
+                const details = document.createElement('p');
+                details.textContent = 'Budget: ' + data.planned.toFixed(2) + ' · Rollover: ' + data.rollover.toFixed(2) + ' · Spent: ' + data.spent.toFixed(2);
+                const remaining = document.createElement('p');
+                remaining.textContent = 'Remaining before: ' + data.remainingBefore.toFixed(2) + ' · After this transaction: ' + data.remainingAfter.toFixed(2);
+                impact.append(heading, details, remaining);
+                if (data.remainingAfter < 0) {
+                    const warning = document.createElement('p');
+                    warning.textContent = 'This transaction would put the category over budget.';
+                    impact.append(warning);
+                }
+            } else {
+                impact.textContent = 'No monthly budget line exists for this category and date.';
+            }
         } catch (error) {
             if (error.name !== 'AbortError') status.textContent = 'Suggestions are temporarily unavailable.';
         }
@@ -45,5 +68,9 @@
     description.addEventListener('blur', suggest);
     account.addEventListener('change', suggest);
     type.addEventListener('change', suggest);
+    category.addEventListener('change', suggest);
+    amount.addEventListener('input', suggest);
+    date.addEventListener('change', suggest);
+    currency?.addEventListener('change', suggest);
 })();
 </script>
