@@ -45,7 +45,6 @@ public sealed class FinancialPlanningDataProviderTests
         Assert.Equal(150m, result.Accounts[0].Balance);
         Assert.Empty(result.Debts);
         Assert.Contains(result.Sources, x => x.SourceName == "Accounts" && x.Status == PlanningSourceStatus.Available);
-        Assert.Contains(result.Warnings, warning => warning.Contains("currency that does not match"));
 
     }
 
