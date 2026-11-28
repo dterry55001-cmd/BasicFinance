@@ -155,6 +155,63 @@ public sealed class StatementImportParserTests
     }
 
     [Fact]
+    public void Reconciliation_MatchesOneExistingLedgerTransactionWithNormalizedMerchant()
+    {
+        var existing = new[]
+        {
+            new FinancialTransaction
+            {
+                AccountId = 1,
+                TransactionDate = new DateTime(2026, 11, 25),
+                Amount = 84.35m,
+                Type = TransactionType.Expense,
+                Description = "POS DEBIT GROCERY MARKET"
+            }
+        };
+
+        var matched = StatementImportPreparationService.IsUnambiguousLedgerMatch(
+            new DateTime(2026, 11, 25), 84.35m, TransactionType.Expense,
+            "GROCERY MARKET", existing);
+
+        Assert.True(matched);
+    }
+
+    [Fact]
+    public void Reconciliation_DoesNotAutoMatchWhenMoreThanOneLedgerEntryFits()
+    {
+        var existing = new[]
+        {
+            new FinancialTransaction { TransactionDate = new DateTime(2026, 11, 25), Amount = 12m, Type = TransactionType.Expense, Description = "COFFEE SHOP" },
+            new FinancialTransaction { TransactionDate = new DateTime(2026, 11, 25), Amount = 12m, Type = TransactionType.Expense, Description = "POS DEBIT COFFEE SHOP" }
+        };
+
+        var matched = StatementImportPreparationService.IsUnambiguousLedgerMatch(
+            new DateTime(2026, 11, 25), 12m, TransactionType.Expense, "COFFEE SHOP", existing);
+
+        Assert.False(matched);
+    }
+
+    [Fact]
+    public void Reconciliation_DoesNotMatchDifferentAmountOrTransactionType()
+    {
+        var existing = new[]
+        {
+            new FinancialTransaction
+            {
+                TransactionDate = new DateTime(2026, 11, 25),
+                Amount = 12m,
+                Type = TransactionType.Income,
+                Description = "COFFEE SHOP"
+            }
+        };
+
+        Assert.False(StatementImportPreparationService.IsUnambiguousLedgerMatch(
+            new DateTime(2026, 11, 25), 12m, TransactionType.Expense, "COFFEE SHOP", existing));
+        Assert.False(StatementImportPreparationService.IsUnambiguousLedgerMatch(
+            new DateTime(2026, 11, 25), 13m, TransactionType.Income, "COFFEE SHOP", existing));
+    }
+
+    [Fact]
     public void DuplicateFingerprint_IsScopedToAccount()
     {
         var row = new ParsedStatementRow
