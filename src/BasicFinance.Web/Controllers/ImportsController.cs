@@ -144,18 +144,30 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
         var account = await database.Accounts.FirstOrDefaultAsync(x => x.Id == batch.AccountId && x.Status != AccountStatus.Archived, cancellationToken);
         if (account is null) return BadRequest("The selected account is no longer available.");
 
+        var matchedTransactionIds = batch.Rows
+            .Where(row => row.Decision == StatementImportRowDecision.MatchExisting)
+            .Select(row => row.MatchedTransactionId)
+            .Where(transactionId => transactionId.HasValue)
+            .Select(transactionId => transactionId!.Value)
+            .ToList();
+        if (matchedTransactionIds.Count != matchedTransactionIds.Distinct().Count())
+            return BadRequest("An existing ledger transaction cannot be matched to multiple rows in the same statement import.");
+
         foreach (var matchedRow in batch.Rows.Where(row =>
             row.Decision == StatementImportRowDecision.MatchExisting))
         {
             var linkIsStillValid = matchedRow.MatchedTransactionId.HasValue &&
+                matchedRow.TransactionDate.HasValue &&
                 await database.Transactions.AnyAsync(transaction =>
                     transaction.Id == matchedRow.MatchedTransactionId.Value &&
                     transaction.AccountId == batch.AccountId &&
                     transaction.Amount == matchedRow.Amount &&
-                    transaction.Type == matchedRow.Type,
+                    transaction.Type == matchedRow.Type &&
+                    transaction.TransactionDate >= matchedRow.TransactionDate.Value.Date.AddDays(-3) &&
+                    transaction.TransactionDate < matchedRow.TransactionDate.Value.Date.AddDays(4),
                     cancellationToken);
             if (!linkIsStillValid)
-                return BadRequest($"The existing transaction linked to statement row {matchedRow.RowNumber} is no longer valid for this account. Reopen the preview and reconcile it again.");
+                return BadRequest($"The existing transaction linked to statement row {matchedRow.RowNumber} is no longer valid for this account, amount, type, and date. Reopen the preview and reconcile it again.");
         }
 
         await using var confirmationTransaction =
