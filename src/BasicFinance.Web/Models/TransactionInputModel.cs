@@ -36,6 +36,9 @@ public sealed class TransactionInputModel : IValidatableObject
     [StringLength(100)]
     public string? Reference { get; set; }
 
+    [Display(Name = "Remember this merchant's category for future transactions")]
+    public bool RememberCategoryForMerchant { get; set; }
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (Type == TransactionType.Transfer)
