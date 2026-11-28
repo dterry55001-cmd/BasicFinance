@@ -59,7 +59,8 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
     public async Task<IActionResult> Preview(int id, CancellationToken cancellationToken)
     {
         var batch = await database.StatementImports.AsNoTracking().Include(x => x.Account)
-            .Include(x => x.Rows).FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+            .Include(x => x.Rows).ThenInclude(row => row.MatchedTransaction)
+            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (batch is null) return NotFound();
         await PopulateCategoriesAsync(null, cancellationToken);
         await PopulateReconciliationCandidatesAsync(batch, cancellationToken);
@@ -443,7 +444,8 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
     public async Task<IActionResult> Details(int id, CancellationToken cancellationToken)
     {
         var batch = await database.StatementImports.AsNoTracking().Include(x => x.Account)
-            .Include(x => x.Rows).FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+            .Include(x => x.Rows).ThenInclude(row => row.MatchedTransaction)
+            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (batch is null) return NotFound();
         await PopulateCategoriesAsync(null, cancellationToken);
         await PopulateReconciliationCandidatesAsync(batch, cancellationToken);
