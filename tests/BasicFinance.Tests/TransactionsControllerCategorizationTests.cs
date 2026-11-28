@@ -34,7 +34,7 @@ public sealed class TransactionsControllerCategorizationTests
         await database.SaveChangesAsync();
 
         var controller = CreateController(database);
-        var result = await controller.SuggestCategory("SHELL OIL 1234", account.Id, TransactionType.Expense, default);
+        var result = await controller.SuggestCategory("SHELL OIL 1234", account.Id, TransactionType.Expense, null, null, null, null, default);
 
         Assert.IsType<JsonResult>(result);
         Assert.Empty(await database.Transactions.ToListAsync());
