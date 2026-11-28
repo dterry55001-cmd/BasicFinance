@@ -1,7 +1,7 @@
 @model IReadOnlyList<BasicFinance.Web.Models.StatementImport>
 @using BasicFinance.Web.Models
 @{ ViewData["Title"] = "Statement imports"; }
-<section class="page-heading"><div><p class="eyebrow">DATA MANAGEMENT</p><h1>Statement imports</h1><p class="page-description">Upload CSV statements, review parsed rows, and approve transactions before they reach your ledger.</p></div><a class="button button-primary" asp-action="Create">Import CSV</a></section>
+<section class="page-heading"><div><p class="eyebrow">DATA MANAGEMENT</p><h1>Statement imports</h1><p class="page-description">Upload bank and brokerage statements, categorize transactions, reconcile existing ledger entries, and review import history.</p></div><a class="button button-primary" asp-action="Create">Import statement</a></section>
 @if (TempData["SuccessMessage"] is string message) { <div class="notice notice-success" role="status">@message</div> }
 @if (Model.Count == 0)
 {
@@ -10,7 +10,7 @@
 else
 {
     <div class="table-card"><div class="table-scroll"><table>
-        <thead><tr><th>Uploaded</th><th>File</th><th>Institution</th><th>Account</th><th>Status</th><th>Rows</th><th>Needs review</th><th></th></tr></thead>
-        <tbody>@foreach (var batch in Model) { <tr><td>@batch.CreatedUtc.ToLocalTime().ToString("MMM d, yyyy h:mm tt")</td><td>@batch.FileName</td><td>@batch.Profile</td><td>@batch.Account.Name</td><td>@batch.Status</td><td>@batch.Rows.Count</td><td>@batch.Rows.Count(x => x.RequiresReview || x.ValidationError is not null)</td><td><a asp-action="Details" asp-route-id="@batch.Id">Review</a></td></tr> }</tbody>
+        <thead><tr><th>Uploaded</th><th>File</th><th>Institution</th><th>Account</th><th>Status</th><th>Rows</th><th>Added</th><th>Matched</th><th>Skipped</th><th>Needs review</th><th></th></tr></thead>
+        <tbody>@foreach (var batch in Model) { <tr><td>@batch.CreatedUtc.ToLocalTime().ToString("MMM d, yyyy h:mm tt")</td><td>@batch.FileName</td><td>@batch.Profile</td><td>@batch.Account.Name</td><td>@batch.Status</td><td>@batch.Rows.Count</td><td>@batch.Rows.Count(x => x.IsImported)</td><td>@batch.Rows.Count(x => x.Decision == StatementImportRowDecision.MatchExisting)</td><td>@batch.Rows.Count(x => x.Decision == StatementImportRowDecision.Skip)</td><td>@batch.Rows.Count(x => x.RequiresReview || x.ValidationError is not null)</td><td><a asp-action="Details" asp-route-id="@batch.Id">Review</a></td></tr> }</tbody>
     </table></div></div>
 }
