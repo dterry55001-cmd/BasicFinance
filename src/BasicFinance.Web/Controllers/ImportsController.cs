@@ -62,7 +62,75 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
             .Include(x => x.Rows).FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (batch is null) return NotFound();
         await PopulateCategoriesAsync(null, cancellationToken);
+        await PopulateReconciliationCandidatesAsync(batch, cancellationToken);
         return View(batch);
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> SaveReconciliationDecision(
+        int id, int rowId, StatementImportRowDecision decision, int? matchedTransactionId,
+        CancellationToken cancellationToken)
+    {
+        var batch = await database.StatementImports.Include(x => x.Rows)
+            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (batch is null) return NotFound();
+        if (batch.Status != StatementImportStatus.Preview)
+            return BadRequest("Reconciliation decisions can only be changed while an import is awaiting confirmation.");
+
+        var row = batch.Rows.SingleOrDefault(item => item.Id == rowId);
+        if (row is null) return NotFound();
+        if (row.ValidationError is not null || row.RequiresReview || row.IsImported)
+            return BadRequest("Resolve row errors and transaction-code review before reconciling this row.");
+        if (!Enum.IsDefined(decision) || decision == StatementImportRowDecision.Undecided)
+            return BadRequest("Choose Match Existing, Import as New, or Skip.");
+
+        if (decision == StatementImportRowDecision.MatchExisting)
+        {
+            if (!matchedTransactionId.HasValue)
+                return BadRequest("Choose the existing ledger transaction to match.");
+            var match = await database.Transactions.SingleOrDefaultAsync(transaction =>
+                transaction.Id == matchedTransactionId.Value &&
+                transaction.AccountId == batch.AccountId &&
+                transaction.Amount == row.Amount &&
+                transaction.Type == row.Type &&
+                row.TransactionDate.HasValue &&
+                transaction.TransactionDate >= row.TransactionDate.Value.Date.AddDays(-3) &&
+                transaction.TransactionDate < row.TransactionDate.Value.Date.AddDays(4),
+                cancellationToken);
+            if (match is null)
+                return BadRequest("The selected transaction is not a valid candidate for this account, amount, type, and date.");
+            row.MatchedTransactionId = match.Id;
+            row.IsDuplicate = false;
+        }
+        else
+        {
+            row.MatchedTransactionId = null;
+            if (decision == StatementImportRowDecision.ImportAsNew)
+            {
+                var hardDuplicate = row.DuplicateFingerprint is not null &&
+                    (await database.Transactions.AnyAsync(transaction =>
+                        transaction.AccountId == batch.AccountId &&
+                        transaction.ImportFingerprint == row.DuplicateFingerprint, cancellationToken)
+                     || await database.StatementImportRows.AnyAsync(existing =>
+                        existing.Id != row.Id &&
+                        existing.DuplicateFingerprint == row.DuplicateFingerprint &&
+                        existing.IsImported, cancellationToken));
+                if (hardDuplicate)
+                    return BadRequest("This row is already present in the ledger. It cannot be forced in as a new transaction.");
+                row.IsDuplicate = false;
+            }
+        }
+
+        row.Decision = decision;
+        row.ReconciledUtc = DateTime.UtcNow;
+        await database.SaveChangesAsync(cancellationToken);
+        TempData["SuccessMessage"] = decision switch
+        {
+            StatementImportRowDecision.MatchExisting => $"Row {row.RowNumber} linked to an existing ledger transaction.",
+            StatementImportRowDecision.ImportAsNew => $"Row {row.RowNumber} approved as a new transaction.",
+            _ => $"Row {row.RowNumber} marked to skip."
+        };
+        return RedirectToAction(nameof(Preview), new { id });
     }
 
     [HttpPost, ValidateAntiForgeryToken]
@@ -77,7 +145,10 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
         if (account is null) return BadRequest("The selected account is no longer available.");
 
         var seenDuringConfirmation = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var row in batch.Rows.Where(x => x.ValidationError is null && !x.IsDuplicate && !x.IsImported && !x.RequiresReview))
+        foreach (var row in batch.Rows.Where(x =>
+            x.ValidationError is null && !x.IsImported && !x.RequiresReview &&
+            x.Decision is not StatementImportRowDecision.MatchExisting and not StatementImportRowDecision.Skip &&
+            !x.IsDuplicate))
         {
             var key = $"{row.TransactionDate:yyyy-MM-dd}|{row.Amount}|{row.Description.Trim()}";
             // Recheck both the durable import fingerprint and the legacy
@@ -141,6 +212,8 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
             row.IsImported = true;
         }
 
+        // MatchExisting and Skip are completed reconciliation outcomes; neither
+        // creates a second ledger transaction. Unresolved review rows keep the batch open.
         batch.Status = batch.Rows.Any(x => x.RequiresReview)
             ? StatementImportStatus.Preview
             : batch.Rows.Any(x => x.ValidationError is not null)
@@ -285,6 +358,35 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
         return RedirectToAction(nameof(Preview), new { id });
     }
 
+    private async Task PopulateReconciliationCandidatesAsync(
+        StatementImport batch, CancellationToken cancellationToken)
+    {
+        var datedRows = batch.Rows.Where(row => row.TransactionDate.HasValue &&
+            row.ValidationError is null && !row.RequiresReview && !row.IsImported).ToList();
+        if (datedRows.Count == 0)
+        {
+            ViewBag.ReconciliationCandidates = new Dictionary<int, List<FinancialTransaction>>();
+            return;
+        }
+
+        var minDate = datedRows.Min(row => row.TransactionDate!.Value.Date).AddDays(-3);
+        var maxDate = datedRows.Max(row => row.TransactionDate!.Value.Date).AddDays(4);
+        var ledger = await database.Transactions.AsNoTracking()
+            .Where(transaction => transaction.AccountId == batch.AccountId &&
+                transaction.TransactionDate >= minDate && transaction.TransactionDate < maxDate)
+            .OrderBy(transaction => transaction.TransactionDate)
+            .ToListAsync(cancellationToken);
+
+        ViewBag.ReconciliationCandidates = datedRows.ToDictionary(
+            row => row.Id,
+            row => ledger.Where(transaction =>
+                    transaction.Amount == row.Amount &&
+                    transaction.Type == row.Type &&
+                    transaction.TransactionDate >= row.TransactionDate!.Value.Date.AddDays(-3) &&
+                    transaction.TransactionDate < row.TransactionDate.Value.Date.AddDays(4))
+                .Take(5).ToList());
+    }
+
     private async Task PopulateCategoriesAsync(int? selected, CancellationToken cancellationToken)
     {
         var categories = await database.TransactionCategories.AsNoTracking()
@@ -314,6 +416,7 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
             .Include(x => x.Rows).FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (batch is null) return NotFound();
         await PopulateCategoriesAsync(null, cancellationToken);
+        await PopulateReconciliationCandidatesAsync(batch, cancellationToken);
         return View("Preview", batch);
     }
 
