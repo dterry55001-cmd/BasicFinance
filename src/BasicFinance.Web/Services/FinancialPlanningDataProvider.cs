@@ -101,6 +101,19 @@ public sealed class FinancialPlanningDataProvider(ApplicationDbContext database,
             warnings.Add($"Some planning records are not denominated in {reportingCurrency}. No FX conversion was applied; keep amounts grouped by currency.");
         if (savings.Any(x => x.LinkedAccountId.HasValue))
             warnings.Add("Savings goal balances are progress metadata, not additional assets. Use linked account balances as the asset source.");
+
+        var activeAccountsById = accountInputs.ToDictionary(x => x.AccountId);
+        foreach (var goal in savings.Where(x => x.LinkedAccountId.HasValue))
+        {
+            if (!activeAccountsById.TryGetValue(goal.LinkedAccountId!.Value, out var linkedAccount))
+            {
+                warnings.Add($"Savings goal '{goal.Name}' references an account that is not active or available; its progress must not be treated as a verified account balance.");
+                continue;
+            }
+
+            if (!string.Equals(goal.CurrencyCode, linkedAccount.CurrencyCode, StringComparison.OrdinalIgnoreCase))
+                warnings.Add($"Savings goal '{goal.Name}' uses {goal.CurrencyCode}, but its linked account '{linkedAccount.Name}' uses {linkedAccount.CurrencyCode}. Reconcile the currency mismatch before comparing goal progress with account balance.");
+        }
         if (accountInputs.Any(x => x.AccountType == AccountType.Retirement))
             warnings.Add("Retirement balances remain in account balances; disclose withdrawal restrictions, taxes, and penalties separately. Pension and annuity income need separate treatment.");
 
