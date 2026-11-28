@@ -109,6 +109,17 @@ else
                 var categoryState = row.CategorySuggestedByRule ? "suggested" : row.CategoryId.HasValue ? "assigned" : "uncategorized";
                 var importState = row.ValidationError is not null ? "error" : row.Decision == StatementImportRowDecision.MatchExisting ? "matched" : row.Decision == StatementImportRowDecision.Skip ? "skipped" : row.IsDuplicate && row.Decision != StatementImportRowDecision.ImportAsNew ? "duplicate" : row.IsImported ? "imported" : row.RequiresReview ? "review" : "ready";
                 <tr data-category-state="@categoryState" data-import-state="@importState">
+                    @if (Model.Status == StatementImportStatus.Preview)
+                    {
+                        <td>
+                            @if (row.ValidationError is null && !row.IsDuplicate && !row.IsImported && !row.RequiresReview &&
+                                row.Decision is not StatementImportRowDecision.MatchExisting and not StatementImportRowDecision.Skip)
+                            {
+                                <input type="checkbox" class="bulk-category-row" name="rowIds" value="@row.Id"
+                                       aria-label="Select statement row @row.RowNumber for bulk categorization" />
+                            }
+                        </td>
+                    }
                     <td>@row.RowNumber</td>
                     <td>
                         @(row.TransactionDate?.ToString("MMM d, yyyy") ?? "—")
