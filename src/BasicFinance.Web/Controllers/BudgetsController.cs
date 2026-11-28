@@ -19,8 +19,10 @@ public sealed class BudgetsController(ApplicationDbContext database) : Controlle
             .Include(x => x.Lines).ThenInclude(x => x.Category)
             .FirstOrDefaultAsync(x => x.Year == selectedYear && x.Month == selectedMonth && x.CurrencyCode == "USD", cancellationToken);
 
+        var budgetedCategoryIds = period?.Lines.Select(x => x.CategoryId).Distinct().ToArray() ?? [];
         var categories = await database.TransactionCategories.AsNoTracking()
-            .Where(x => x.Type == TransactionCategoryType.Expense && x.IsActive)
+            .Where(x => x.Type == TransactionCategoryType.Expense
+                && (x.IsActive || budgetedCategoryIds.Contains(x.Id)))
             .OrderBy(x => x.DisplayOrder).ThenBy(x => x.Name).ToListAsync(cancellationToken);
 
         var start = new DateTime(selectedYear, selectedMonth, 1);
