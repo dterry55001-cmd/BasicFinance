@@ -111,4 +111,77 @@ public sealed class BudgetAccountingSourceTests
         Assert.Equal(75m, line.ActualAmount);
         Assert.Equal(75m, model.TotalActual);
     }
+
+    [Fact]
+    public async Task CopyPreviousMonth_RolloverUsesOnlyPostedCategorizedExpenseActuals()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseSqlite(connection)
+            .Options;
+        await using var database = new ApplicationDbContext(options);
+        await database.Database.MigrateAsync();
+
+        var today = DateTime.Today;
+        var previousStart = new DateTime(today.Year, today.Month, 1).AddMonths(-1);
+        var account = new Account
+        {
+            Name = "Checking", Type = AccountType.Checking, CurrencyCode = "USD",
+            OpeningBalance = 2000m, Status = AccountStatus.Active
+        };
+        var category = new TransactionCategory
+        {
+            Name = "Groceries", Type = TransactionCategoryType.Expense, IsActive = true
+        };
+        database.Accounts.Add(account);
+        database.TransactionCategories.Add(category);
+        await database.SaveChangesAsync();
+
+        database.BudgetPeriods.Add(new BudgetPeriod
+        {
+            Name = previousStart.ToString("MMMM yyyy"),
+            Year = previousStart.Year,
+            Month = previousStart.Month,
+            CurrencyCode = "USD",
+            RolloverEnabled = true,
+            Lines = [new BudgetLine { CategoryId = category.Id, PlannedAmount = 1000m }]
+        });
+        database.Transactions.AddRange(
+            new FinancialTransaction
+            {
+                AccountId = account.Id, Type = TransactionType.Expense, Description = "Posted expense",
+                Amount = 75m, CurrencyCode = "USD", TransactionDate = previousStart.AddDays(5),
+                CategoryId = category.Id
+            },
+            new FinancialTransaction
+            {
+                AccountId = account.Id, Type = TransactionType.Expense, Description = "Future expense",
+                Amount = 900m, CurrencyCode = "USD", TransactionDate = today.AddDays(1),
+                CategoryId = category.Id
+            },
+            new FinancialTransaction
+            {
+                AccountId = account.Id, Type = TransactionType.Transfer, Description = "Transfer",
+                Amount = 125m, CurrencyCode = "USD", TransactionDate = previousStart.AddDays(6),
+                CategoryId = category.Id
+            },
+            new FinancialTransaction
+            {
+                AccountId = account.Id, Type = TransactionType.Income, Description = "Income",
+                Amount = 500m, CurrencyCode = "USD", TransactionDate = previousStart.AddDays(7),
+                CategoryId = category.Id
+            });
+        await database.SaveChangesAsync();
+
+        var controller = new BudgetsController(database);
+        var result = await controller.CopyPreviousMonth(today.Year, today.Month, CancellationToken.None);
+
+        Assert.IsType<RedirectToActionResult>(result);
+        var copied = await database.BudgetPeriods
+            .Include(x => x.Lines)
+            .SingleAsync(x => x.Year == today.Year && x.Month == today.Month && x.CurrencyCode == "USD");
+        Assert.Equal(925m, Assert.Single(copied.Lines).RolloverAmount);
+    }
+
 }
