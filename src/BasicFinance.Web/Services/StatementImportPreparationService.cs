@@ -76,14 +76,6 @@ public sealed class StatementImportPreparationService(
             .Where(transaction => !string.IsNullOrWhiteSpace(transaction.ImportFingerprint))
             .Select(transaction => transaction.ImportFingerprint!)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var existingSignatures = existingTransactions.Select(transaction => new
-        {
-            transaction.TransactionDate,
-            transaction.Amount,
-            transaction.Type,
-            Merchant = TransactionRuleService.NormalizeMerchantDescription(transaction.Description)
-        }).ToList();
-
         var seenInFile = new HashSet<string>(StringComparer.Ordinal);
         foreach (var parsed in parsedRows)
         {
