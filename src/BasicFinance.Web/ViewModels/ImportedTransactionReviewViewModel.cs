@@ -9,6 +9,6 @@ public sealed class ImportedTransactionReviewViewModel
 
 public sealed class ImportedTransactionReviewItem
 {
-    public FinancialTransaction Transaction { get; init; } = null!;
+    public StatementImportRow Row { get; init; } = null!;
     public TransactionCategory? SuggestedCategory { get; init; }
 }
