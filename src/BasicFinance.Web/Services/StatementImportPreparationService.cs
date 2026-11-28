@@ -62,21 +62,15 @@ public sealed class StatementImportPreparationService(
 
         var validDates = parsedRows.Where(row => row.TransactionDate.HasValue)
             .Select(row => row.TransactionDate!.Value.Date).ToArray();
-        var existingTransactions = validDates.Length == 0
-            ? []
-            : await database.Transactions.AsNoTracking()
+        List<FinancialTransaction> existingTransactions = [];
+        if (validDates.Length > 0)
+        {
+            existingTransactions = await database.Transactions.AsNoTracking()
                 .Where(transaction => transaction.AccountId == account.Id
                     && transaction.TransactionDate >= validDates.Min()
                     && transaction.TransactionDate <= validDates.Max())
-                .Select(transaction => new
-                {
-                    transaction.TransactionDate,
-                    transaction.Amount,
-                    transaction.Type,
-                    transaction.Description,
-                    transaction.ImportFingerprint
-                })
                 .ToListAsync(cancellationToken);
+        }
 
         var existingFingerprints = existingTransactions
             .Where(transaction => !string.IsNullOrWhiteSpace(transaction.ImportFingerprint))
