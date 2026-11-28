@@ -40,6 +40,10 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
             items.Add(new ImportedTransactionReviewItem { Row = row, SuggestedCategory = suggested });
         }
 
+        ViewBag.Categories = new SelectList(
+            await database.TransactionCategories.AsNoTracking().Where(category => category.IsActive)
+                .OrderBy(category => category.Type).ThenBy(category => category.Name).ToListAsync(cancellationToken),
+            "Id", "Name");
         return View(new ImportedTransactionReviewViewModel { Items = items });
     }
 
