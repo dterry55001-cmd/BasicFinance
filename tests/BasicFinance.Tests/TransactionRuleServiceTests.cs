@@ -43,6 +43,8 @@ public sealed class TransactionRuleServiceTests
 
     [Theory]
     [InlineData("DIRECT DEPOSIT PAYROLL", TransactionType.Income)]
+    [InlineData("ACH DEPOSIT", TransactionType.Income)]
+    [InlineData("ATM WITHDRAWAL", TransactionType.Expense)]
     [InlineData("POS PURCHASE GROCERY MARKET", TransactionType.Expense)]
     [InlineData("ONLINE TRANSFER TO SAVINGS", TransactionType.Transfer)]
     [InlineData("UNKNOWN MERCHANT", null)]
