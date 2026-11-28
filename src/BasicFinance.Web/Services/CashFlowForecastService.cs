@@ -69,7 +69,7 @@ public sealed class CashFlowForecastService
                     && x.Type is TransactionType.Income or TransactionType.Deposit)
                 .Sum(x => x.Amount);
             var actualExpenses = transactions
-                .Where(x => x.CurrencyCode == "USD" && x.TransactionDate >= monthStart && x.TransactionDate < monthEnd
+                .Where(x => x.CurrencyCode == currencyCode && x.TransactionDate >= monthStart && x.TransactionDate < monthEnd
                     && x.Type is TransactionType.Expense or TransactionType.Withdrawal)
                 .Sum(x => x.Amount);
             results.Add(new CashFlowActualVsForecastMonth(
