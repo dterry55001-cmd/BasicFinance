@@ -250,8 +250,13 @@ public sealed class InstitutionStatementParser
         if (string.IsNullOrWhiteSpace(accountKey))
             throw new ArgumentException("A selected internal account key is required.", nameof(accountKey));
 
+        // OFX 1.x/QFX commonly uses SGML records without closing </STMTTRN>
+        // tags, while OFX 2.x uses XML-style closing tags. Stop each record at
+        // either its closing tag, the next transaction, or the end of the bank list.
         var matches = System.Text.RegularExpressions.Regex.Matches(
-            content, @"<STMTTRN>(.*?)</STMTTRN>", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+            content,
+            @"<STMTTRN>(.*?)(?:(?:</STMTTRN>)|(?=<STMTTRN>)|(?=</BANKTRANLIST>)|(?=</STMTRS>)|(?=</OFX>)|$)",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
         if (matches.Count == 0)
             throw new InvalidDataException("No bank transactions were found. The file must contain OFX STMTTRN records.");
 
