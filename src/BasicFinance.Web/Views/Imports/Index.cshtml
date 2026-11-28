@@ -1,7 +1,7 @@
 @model IReadOnlyList<BasicFinance.Web.Models.StatementImport>
 @using BasicFinance.Web.Models
 @{ ViewData["Title"] = "Statement imports"; }
-<section class="page-heading"><div><p class="eyebrow">DATA MANAGEMENT</p><h1>Statement imports</h1><p class="page-description">Upload bank and brokerage statements, categorize transactions, reconcile existing ledger entries, and review import history.</p></div><a class="button button-primary" asp-action="Create">Import statement</a></section>
+<section class="page-heading"><div><p class="eyebrow">DATA MANAGEMENT</p><h1>Statement imports</h1><p class="page-description">Upload bank and brokerage statements, categorize transactions, reconcile existing ledger entries, and review import history.</p></div><div class="page-actions"><a class="button button-secondary" asp-action="CategoryReview">Categorize uncategorized</a><a class="button button-primary" asp-action="Create">Import statement</a></div></section>
 @if (TempData["SuccessMessage"] is string message) { <div class="notice notice-success" role="status">@message</div> }
 @if (Model.Count == 0)
 {
