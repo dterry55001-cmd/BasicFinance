@@ -35,8 +35,14 @@ public sealed class BudgetAccountingSourceTests
             Type = TransactionCategoryType.Expense,
             IsActive = true
         };
+        var inactiveCategory = new TransactionCategory
+        {
+            Name = "Archived dining",
+            Type = TransactionCategoryType.Expense,
+            IsActive = false
+        };
         database.Accounts.Add(account);
-        database.TransactionCategories.Add(category);
+        database.TransactionCategories.AddRange(category, inactiveCategory);
         await database.SaveChangesAsync();
 
         var today = DateTime.Today;
@@ -46,7 +52,11 @@ public sealed class BudgetAccountingSourceTests
             Year = today.Year,
             Month = today.Month,
             CurrencyCode = "USD",
-            Lines = [new BudgetLine { CategoryId = category.Id, PlannedAmount = 1000m }]
+            Lines =
+            [
+                new BudgetLine { CategoryId = category.Id, PlannedAmount = 1000m },
+                new BudgetLine { CategoryId = inactiveCategory.Id, PlannedAmount = 300m }
+            ]
         };
         database.BudgetPeriods.Add(period);
         database.Transactions.AddRange(
@@ -94,6 +104,16 @@ public sealed class BudgetAccountingSourceTests
             {
                 AccountId = account.Id,
                 Type = TransactionType.Expense,
+                Description = "Archived category expense",
+                Amount = 40m,
+                CurrencyCode = "USD",
+                TransactionDate = today,
+                CategoryId = inactiveCategory.Id
+            },
+            new FinancialTransaction
+            {
+                AccountId = account.Id,
+                Type = TransactionType.Expense,
                 Description = "Uncategorized expense",
                 Amount = 25m,
                 CurrencyCode = "USD",
@@ -106,10 +126,14 @@ public sealed class BudgetAccountingSourceTests
 
         var view = Assert.IsType<ViewResult>(result);
         var model = Assert.IsType<BudgetIndexViewModel>(view.Model);
-        var line = Assert.Single(model.Lines);
+        Assert.Equal(2, model.Lines.Count);
+        var line = Assert.Single(model.Lines, x => x.CategoryId == category.Id);
+        var inactiveLine = Assert.Single(model.Lines, x => x.CategoryId == inactiveCategory.Id);
         Assert.Equal(1000m, line.PlannedAmount);
         Assert.Equal(75m, line.ActualAmount);
-        Assert.Equal(75m, model.TotalActual);
+        Assert.Equal(300m, inactiveLine.PlannedAmount);
+        Assert.Equal(40m, inactiveLine.ActualAmount);
+        Assert.Equal(115m, model.TotalActual);
     }
 
     [Fact]
