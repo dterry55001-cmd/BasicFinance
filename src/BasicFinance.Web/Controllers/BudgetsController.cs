@@ -35,6 +35,18 @@ public sealed class BudgetsController(ApplicationDbContext database) : Controlle
             .Select(g => new { CategoryId = g.Key, Amount = g.Sum(x => x.Amount) })
             .ToDictionaryAsync(x => x.CategoryId, x => x.Amount, cancellationToken);
 
+        var previousStart = start.AddMonths(-1);
+        var previousPeriod = await database.BudgetPeriods.AsNoTracking().Include(item => item.Lines)
+            .FirstOrDefaultAsync(item => item.Year == previousStart.Year && item.Month == previousStart.Month
+                && item.CurrencyCode == "USD", cancellationToken);
+        var previousActuals = await database.Transactions.AsNoTracking()
+            .Where(item => item.Type == TransactionType.Expense && item.CurrencyCode == "USD"
+                && item.TransactionDate >= previousStart && item.TransactionDate < start
+                && item.TransactionDate <= DateTime.Today && item.CategoryId != null)
+            .GroupBy(item => item.CategoryId!.Value)
+            .Select(group => new { CategoryId = group.Key, Amount = group.Sum(item => item.Amount) })
+            .ToDictionaryAsync(item => item.CategoryId, item => item.Amount, cancellationToken);
+
         var lines = categories.Select(category =>
         {
             var line = period?.Lines.FirstOrDefault(x => x.CategoryId == category.Id);
@@ -46,6 +58,8 @@ public sealed class BudgetsController(ApplicationDbContext database) : Controlle
                 PlannedAmount = line?.PlannedAmount ?? 0m,
                 RolloverAmount = line?.RolloverAmount ?? 0m,
                 ActualAmount = actual,
+                PreviousPlannedAmount = previousPeriod?.Lines.FirstOrDefault(item => item.CategoryId == category.Id)?.PlannedAmount ?? 0m,
+                PreviousActualAmount = previousActuals.TryGetValue(category.Id, out var previousActual) ? previousActual : 0m,
                 Notes = line?.Notes
             };
         }).ToList();
@@ -287,6 +301,9 @@ public sealed class BudgetLineViewModel
     public string CategoryName { get; set; } = string.Empty;
     public decimal PlannedAmount { get; set; }
     public decimal ActualAmount { get; set; }
+    public decimal PreviousPlannedAmount { get; set; }
+    public decimal PreviousActualAmount { get; set; }
+    public decimal ActualChange => ActualAmount - PreviousActualAmount;
     public decimal RolloverAmount { get; set; }
     public decimal AdjustedBudget => PlannedAmount + RolloverAmount;
     public string? Notes { get; set; }
