@@ -85,6 +85,11 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             entity.Property(row => row.SourceFieldsJson).HasColumnType("TEXT").IsRequired();
             entity.HasIndex(row => row.DuplicateFingerprint);
             entity.HasIndex(row => row.CategoryId);
+            entity.HasIndex(row => row.MatchedTransactionId);
+            entity.HasOne(row => row.MatchedTransaction)
+                .WithMany()
+                .HasForeignKey(row => row.MatchedTransactionId)
+                .OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(row => row.TransactionCategory)
                 .WithMany()
                 .HasForeignKey(row => row.CategoryId)
