@@ -13,12 +13,13 @@ public sealed class AccountBalanceService(ApplicationDbContext database)
     {
         var account = await database.Accounts.AsNoTracking()
             .Where(item => item.Id == accountId)
-            .Select(item => new { item.OpeningBalance, item.Type })
+            .Select(item => new { item.OpeningBalance, item.Type, item.CurrencyCode })
             .SingleOrDefaultAsync(cancellationToken);
         if (account is null) return 0m;
 
         var entries = await database.Transactions.AsNoTracking()
             .Where(transaction => (transaction.AccountId == accountId || transaction.RelatedAccountId == accountId)
+                && transaction.CurrencyCode == account.CurrencyCode
                 && transaction.TransactionDate <= asOfDate)
             .Select(transaction => new
             {

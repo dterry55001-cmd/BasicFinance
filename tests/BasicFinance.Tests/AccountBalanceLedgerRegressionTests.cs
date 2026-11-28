@@ -78,6 +78,11 @@ public sealed class AccountBalanceLedgerRegressionTests
                 AccountId = checking.Id, Type = TransactionType.Expense, Description = "Future expense",
                 Amount = 500m, CurrencyCode = "USD", TransactionDate = cutoff.AddDays(1)
             });
+        database.Transactions.Add(new FinancialTransaction
+        {
+            AccountId = checking.Id, Type = TransactionType.Income, Description = "Mismatched currency entry",
+            Amount = 9999m, CurrencyCode = "EUR", TransactionDate = cutoff
+        });
         await database.SaveChangesAsync();
 
         var service = new AccountBalanceService(database);
