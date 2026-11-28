@@ -167,6 +167,7 @@ public sealed class StatementImportPreparationService(
         StatementSourceProfile.ChaseBanking => StatementImportProfile.ChaseBanking,
         StatementSourceProfile.OfxBanking => StatementImportProfile.OfxBanking,
         StatementSourceProfile.QifBanking => StatementImportProfile.QifBanking,
+        StatementSourceProfile.GenericCsv => StatementImportProfile.GenericCsv,
         _ => StatementImportProfile.Unknown
     };
 }
