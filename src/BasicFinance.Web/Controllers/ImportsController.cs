@@ -7,13 +7,39 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BasicFinance.Web.Controllers;
 
-public sealed class ImportsController(ApplicationDbContext database, StatementImportPreparationService preparation) : Controller
+public sealed class ImportsController(ApplicationDbContext database, StatementImportPreparationService preparation, TransactionRuleService ruleService) : Controller
 {
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
     {
         var imports = await database.StatementImports.AsNoTracking().Include(x => x.Account).Include(x => x.Rows)
             .OrderByDescending(x => x.CreatedUtc).Take(100).ToListAsync(cancellationToken);
         return View(imports);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> CategoryReview(CancellationToken cancellationToken)
+    {
+        var rows = await database.StatementImportRows.AsNoTracking()
+            .Include(row => row.StatementImport).ThenInclude(batch => batch.Account)
+            .Where(row => row.StatementImport.Status == StatementImportStatus.Preview
+                && row.CategoryId == null && row.ValidationError == null
+                && !row.IsDuplicate && !row.IsImported && !row.RequiresReview
+                && row.Decision != StatementImportRowDecision.MatchExisting
+                && row.Decision != StatementImportRowDecision.Skip)
+            .OrderByDescending(row => row.StatementImport.CreatedUtc)
+            .ThenBy(row => row.RowNumber)
+            .Take(500)
+            .ToListAsync(cancellationToken);
+
+        var items = new List<ImportedTransactionReviewItem>(rows.Count);
+        foreach (var row in rows)
+        {
+            var suggested = await ruleService.SuggestAsync(
+                row.Description, row.StatementImport.AccountId, row.Type, cancellationToken);
+            items.Add(new ImportedTransactionReviewItem { Row = row, SuggestedCategory = suggested });
+        }
+
+        return View(new ImportedTransactionReviewViewModel { Items = items });
     }
 
     public async Task<IActionResult> Create(CancellationToken cancellationToken)
