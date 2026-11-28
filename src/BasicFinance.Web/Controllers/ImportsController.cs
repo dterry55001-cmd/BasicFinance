@@ -310,7 +310,8 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
             return BadRequest("One or more selected rows do not belong to this import.");
 
         var eligibleRows = rows.Where(row =>
-            row.ValidationError is null && !row.IsDuplicate && !row.IsImported && !row.RequiresReview).ToList();
+            row.ValidationError is null && !row.IsDuplicate && !row.IsImported && !row.RequiresReview &&
+            row.Decision is not StatementImportRowDecision.MatchExisting and not StatementImportRowDecision.Skip).ToList();
         if (eligibleRows.Count != rows.Count)
             return BadRequest("Remove rows with errors, duplicates, or unresolved review items from your selection.");
         if (eligibleRows.Any(row => !CategoryMatchesTransaction(category.Type, row.Type)))
@@ -339,7 +340,8 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
 
         var row = batch.Rows.SingleOrDefault(item => item.Id == rowId);
         if (row is null) return NotFound();
-        if (row.ValidationError is not null || row.IsDuplicate || row.IsImported)
+        if (row.ValidationError is not null || row.IsDuplicate || row.IsImported ||
+            row.Decision is StatementImportRowDecision.MatchExisting or StatementImportRowDecision.Skip)
             return BadRequest("This row is not eligible for category assignment.");
 
         TransactionCategory? category = null;
