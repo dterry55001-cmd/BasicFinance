@@ -115,7 +115,7 @@ else
                             @if (row.ValidationError is null && !row.IsDuplicate && !row.IsImported && !row.RequiresReview &&
                                 row.Decision is not StatementImportRowDecision.MatchExisting and not StatementImportRowDecision.Skip)
                             {
-                                <input type="checkbox" class="bulk-category-row" name="rowIds" value="@row.Id"
+                                <input type="checkbox" class="bulk-category-row" form="bulk-category-form" name="rowIds" value="@row.Id"
                                        aria-label="Select statement row @row.RowNumber for bulk categorization" />
                             }
                         </td>
