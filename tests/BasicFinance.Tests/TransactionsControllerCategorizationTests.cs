@@ -112,6 +112,41 @@ public sealed class TransactionsControllerCategorizationTests
         Assert.Equal(before, after);
     }
 
+    [Fact]
+    public async Task SuggestCategory_ReturnsProjectedMonthlyBudgetImpactForSelectedCategory()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options;
+        await using var database = new ApplicationDbContext(options);
+        await database.Database.EnsureCreatedAsync();
+
+        var account = new Account { Name = "Checking", Type = AccountType.Checking, CurrencyCode = "USD" };
+        var category = new TransactionCategory { Name = "Groceries", Type = TransactionCategoryType.Expense };
+        database.AddRange(account, category);
+        await database.SaveChangesAsync();
+        var today = DateTime.Today;
+        database.BudgetPeriods.Add(new BudgetPeriod
+        {
+            Name = today.ToString("MMMM yyyy"), Year = today.Year, Month = today.Month, CurrencyCode = "USD",
+            Lines = [new BudgetLine { CategoryId = category.Id, PlannedAmount = 100m, RolloverAmount = 10m }]
+        });
+        database.Transactions.Add(new FinancialTransaction
+        {
+            AccountId = account.Id, Type = TransactionType.Expense, Description = "Existing groceries",
+            CategoryId = category.Id, Amount = 50m, CurrencyCode = "USD", TransactionDate = today
+        });
+        await database.SaveChangesAsync();
+
+        var controller = CreateController(database);
+        var result = Assert.IsType<JsonResult>(await controller.SuggestCategory(
+            "New grocery purchase", account.Id, TransactionType.Expense, category.Id, 25m, today, "USD", default));
+        var impact = result.Value!.GetType().GetProperty("budgetImpact")!.GetValue(result.Value)!;
+        var impactType = impact.GetType();
+        Assert.Equal(60m, (decimal)impactType.GetProperty("remainingBefore")!.GetValue(impact)!);
+        Assert.Equal(35m, (decimal)impactType.GetProperty("remainingAfter")!.GetValue(impact)!);
+    }
+
     private static TransactionsController CreateController(ApplicationDbContext database)
     {
         var controller = new TransactionsController(database, new TransactionRuleService(database))
