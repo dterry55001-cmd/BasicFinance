@@ -109,7 +109,7 @@ else
 <div class="table-card">
     <div class="table-scroll">
         <table id="import-preview-table">
-            <thead><tr>@if (Model.Status == StatementImportStatus.Preview) { <th><span class="visually-hidden">Select transaction</span></th> }<th>CSV row</th><th>Date</th><th>Activity</th><th>Description</th><th>Symbol / CUSIP</th><th>Security type</th><th>Quantity</th><th>Price</th><th>Amount</th><th>BasicFinance category</th><th>Review status</th></tr></thead>
+            <thead><tr>@if (Model.Status == StatementImportStatus.Preview) { <th><span class="visually-hidden">Select transaction</span></th> }<th>CSV row</th><th>Date</th><th>Activity</th><th>Description</th><th>Symbol / CUSIP</th><th>Security type</th><th>Quantity</th><th>Price</th><th>Amount</th><th>BasicFinance category</th><th>Budget impact</th><th>Review status</th></tr></thead>
             <tbody>
             @foreach (var row in Model.Rows.OrderBy(x => x.RowNumber))
             {
@@ -148,6 +148,24 @@ else
                     <td>@(row.Quantity?.ToString("N6") ?? row.UnitCount?.ToString("N6") ?? "—")</td>
                     <td>@(row.Price?.ToString("N4") ?? row.UnitValue?.ToString("N6") ?? "—")</td>
                     <td>@(row.SourceSignedAmount?.ToString("N2") ?? row.Amount.ToString("N2")) @Model.Account.CurrencyCode</td>
+                    <td>
+                        @if (ViewBag.BudgetImpacts is IDictionary<int, BasicFinance.Web.Controllers.ImportBudgetImpactViewModel> budgetImpacts
+                            && budgetImpacts.TryGetValue(row.Id, out var impact))
+                        {
+                            <div class="table-subtext">Planned: @impact.Planned.ToString("N2") @impact.CurrencyCode</div>
+                            <div class="table-subtext">Rollover: @impact.Rollover.ToString("N2")</div>
+                            <strong class="@(impact.RemainingAfterImportRows < 0 ? "text-danger" : "")">Remaining after this import: @impact.RemainingAfterImportRows.ToString("N2")</strong>
+                            @if (impact.RemainingAfterImportRows < 0) { <div class="status-warning">Over budget</div> }
+                        }
+                        else if (row.Type == TransactionType.Expense && row.CategoryId.HasValue)
+                        {
+                            <span class="table-subtext">No budget line for this month/category</span>
+                        }
+                        else
+                        {
+                            <span class="table-subtext">Not a budgeted expense</span>
+                        }
+                    </td>
                     <td>
                         @if (Model.Status == StatementImportStatus.Preview && row.ValidationError is null &&
                             !row.IsDuplicate && !row.IsImported &&
