@@ -1,0 +1,114 @@
+using BasicFinance.Web.Controllers;
+using BasicFinance.Web.Data;
+using BasicFinance.Web.Models;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace BasicFinance.Tests;
+
+public sealed class BudgetAccountingSourceTests
+{
+    [Fact]
+    public async Task Index_UsesOnlyPostedCategorizedExpenseTransactionsAsActuals()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseSqlite(connection)
+            .Options;
+        await using var database = new ApplicationDbContext(options);
+        await database.Database.MigrateAsync();
+
+        var account = new Account
+        {
+            Name = "Checking",
+            Type = AccountType.Checking,
+            CurrencyCode = "USD",
+            OpeningBalance = 2000m,
+            Status = AccountStatus.Active
+        };
+        var category = new TransactionCategory
+        {
+            Name = "Groceries",
+            Type = TransactionCategoryType.Expense,
+            IsActive = true
+        };
+        database.Accounts.Add(account);
+        database.TransactionCategories.Add(category);
+        await database.SaveChangesAsync();
+
+        var today = DateTime.Today;
+        var period = new BudgetPeriod
+        {
+            Name = today.ToString("MMMM yyyy"),
+            Year = today.Year,
+            Month = today.Month,
+            CurrencyCode = "USD",
+            Lines = [new BudgetLine { CategoryId = category.Id, PlannedAmount = 1000m }]
+        };
+        database.BudgetPeriods.Add(period);
+        database.Transactions.AddRange(
+            new FinancialTransaction
+            {
+                AccountId = account.Id,
+                Type = TransactionType.Expense,
+                Description = "Posted grocery expense",
+                Amount = 75m,
+                CurrencyCode = "USD",
+                TransactionDate = today,
+                CategoryId = category.Id
+            },
+            new FinancialTransaction
+            {
+                AccountId = account.Id,
+                Type = TransactionType.Expense,
+                Description = "Future-dated grocery expense",
+                Amount = 900m,
+                CurrencyCode = "USD",
+                TransactionDate = today.AddDays(1),
+                CategoryId = category.Id
+            },
+            new FinancialTransaction
+            {
+                AccountId = account.Id,
+                Type = TransactionType.Transfer,
+                Description = "Transfer",
+                Amount = 125m,
+                CurrencyCode = "USD",
+                TransactionDate = today,
+                CategoryId = category.Id
+            },
+            new FinancialTransaction
+            {
+                AccountId = account.Id,
+                Type = TransactionType.Income,
+                Description = "Income",
+                Amount = 500m,
+                CurrencyCode = "USD",
+                TransactionDate = today,
+                CategoryId = category.Id
+            },
+            new FinancialTransaction
+            {
+                AccountId = account.Id,
+                Type = TransactionType.Expense,
+                Description = "Uncategorized expense",
+                Amount = 25m,
+                CurrencyCode = "USD",
+                TransactionDate = today
+            });
+        await database.SaveChangesAsync();
+
+        var controller = new BudgetsController(database);
+        var result = await controller.Index(today.Year, today.Month, CancellationToken.None);
+
+        var view = Assert.IsType<ViewResult>(result);
+        var model = Assert.IsType<BudgetIndexViewModel>(view.Model);
+        var line = Assert.Single(model.Lines);
+        Assert.Equal(1000m, line.PlannedAmount);
+        Assert.Equal(75m, line.ActualAmount);
+        Assert.Equal(75m, model.TotalActual);
+    }
+}

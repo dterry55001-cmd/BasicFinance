@@ -27,7 +27,8 @@ public sealed class BudgetsController(ApplicationDbContext database) : Controlle
         var end = start.AddMonths(1);
         var actuals = await database.Transactions.AsNoTracking()
             .Where(x => x.Type == TransactionType.Expense && x.CurrencyCode == "USD"
-                && x.TransactionDate >= start && x.TransactionDate < end && x.CategoryId != null)
+                && x.TransactionDate >= start && x.TransactionDate < end
+                && x.TransactionDate <= DateTime.Today && x.CategoryId != null)
             .GroupBy(x => x.CategoryId!.Value)
             .Select(g => new { CategoryId = g.Key, Amount = g.Sum(x => x.Amount) })
             .ToDictionaryAsync(x => x.CategoryId, x => x.Amount, cancellationToken);
@@ -126,7 +127,8 @@ public sealed class BudgetsController(ApplicationDbContext database) : Controlle
         var previousEnd = currentStart;
         var actuals = await database.Transactions.AsNoTracking()
             .Where(x => x.Type == TransactionType.Expense && x.CurrencyCode == "USD"
-                && x.TransactionDate >= previousStart && x.TransactionDate < previousEnd && x.CategoryId != null)
+                && x.TransactionDate >= previousStart && x.TransactionDate < previousEnd
+                && x.TransactionDate <= DateTime.Today && x.CategoryId != null)
             .GroupBy(x => x.CategoryId!.Value)
             .Select(g => new { CategoryId = g.Key, Amount = g.Sum(x => x.Amount) })
             .ToDictionaryAsync(x => x.CategoryId, x => x.Amount, cancellationToken);
