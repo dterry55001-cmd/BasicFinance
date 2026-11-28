@@ -15,7 +15,8 @@ public enum StatementSourceProfile
     RobinhoodBank,
     ChaseBanking,
     OfxBanking,
-    QifBanking
+    QifBanking,
+    GenericCsv
 }
 
 /// <summary>
@@ -88,8 +89,9 @@ public sealed class InstitutionStatementParser
         if (ContainsAll(headers, AtomicHeaders)) return StatementSourceProfile.AtomicBanking;
         if (ContainsAll(headers, RobinhoodBrokerageHeaders)) return StatementSourceProfile.RobinhoodBrokerage;
         if (ContainsAll(headers, ChaseHeaders)) return StatementSourceProfile.ChaseBanking;
-        // Date/Description/Amount is generic and cannot identify Robinhood uniquely.
-        // Require the user to explicitly select Robinhood Bank for this layout.
+        // Generic CSV accepts common bank exports with a signed Amount or Debit/Credit columns.
+        // Robinhood Bank remains an explicit selection because its layout is not unique.
+        if (HasGenericCsvColumns(headers)) return StatementSourceProfile.GenericCsv;
         return StatementSourceProfile.Unknown;
     }
 
@@ -201,6 +203,35 @@ public sealed class InstitutionStatementParser
                         row.TransactionDate = Date("Date");
                         row.Description = Get("Description");
                         row.SignedAmount = Number("Amount");
+                        break;
+                    case StatementSourceProfile.GenericCsv:
+                        row.TransactionDate = Date(FindHeader(headers, normalized, "transactiondate", "date", "posteddate", "postingdate", "transdate"));
+                        row.PostingDate = Date(FindHeader(headers, normalized, "postdate", "posteddate", "postingdate"));
+                        row.Description = Get(FindHeader(headers, normalized, "description", "payee", "merchant", "name", "details", "transaction"));
+                        var amountColumn = FindHeader(headers, normalized, "amount", "transactionamount", "value");
+                        var debitColumn = FindHeader(headers, normalized, "debit", "withdrawal", "moneyout", "outflow");
+                        var creditColumn = FindHeader(headers, normalized, "credit", "deposit", "moneyin", "inflow");
+                        if (amountColumn.Length > 0)
+                        {
+                            row.SignedAmount = Number(amountColumn);
+                        }
+                        else
+                        {
+                            var debitText = Get(debitColumn);
+                            var creditText = Get(creditColumn);
+                            var debit = Number(debitColumn);
+                            var credit = Number(creditColumn);
+                            if (!string.IsNullOrWhiteSpace(debitText) && !string.IsNullOrWhiteSpace(creditText))
+                                throw new FormatException("Only one of Debit or Credit may contain an amount on a row.");
+                            if (debit is < 0 || credit is < 0)
+                                throw new FormatException("Debit and Credit columns must contain non-negative amounts.");
+                            row.SignedAmount = !string.IsNullOrWhiteSpace(debitText) ? -debit : credit;
+                        }
+                        row.SourceCategory = Get(FindHeader(headers, normalized, "category", "transactioncategory"));
+                        row.SourceType = Get(FindHeader(headers, normalized, "type", "transactiontype"));
+                        row.SourceReference = Get(FindHeader(headers, normalized, "transactionid", "reference", "ref", "fitid"));
+                        row.Memo = Get(FindHeader(headers, normalized, "memo", "notes", "note"));
+                        row.RunningBalance = Number(FindHeader(headers, normalized, "balance", "runningbalance"));
                         break;
                     case StatementSourceProfile.ChaseBanking:
                         row.TransactionDate = Date("Transaction Date");
@@ -421,9 +452,12 @@ public sealed class InstitutionStatementParser
             StatementSourceProfile.RobinhoodBrokerage => RobinhoodBrokerageHeaders,
             StatementSourceProfile.RobinhoodBank => RobinhoodBankHeaders,
             StatementSourceProfile.ChaseBanking => ChaseHeaders,
+            StatementSourceProfile.GenericCsv => [],
             _ => []
         };
         var set = headers.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (profile == StatementSourceProfile.GenericCsv && !HasGenericCsvColumns(set))
+            throw new InvalidDataException("Generic CSV requires Date, Description, and either Amount or Debit/Credit columns.");
         var missing = required.Where(h => !set.Contains(h)).ToArray();
         if (missing.Length > 0)
             throw new InvalidDataException($"The selected {profile} profile is missing required columns: {string.Join(", ", missing)}.");
@@ -436,6 +470,21 @@ public sealed class InstitutionStatementParser
     }
 
     private static bool ContainsAll(HashSet<string> headers, string[] required) => required.All(headers.Contains);
+    private static bool HasGenericCsvColumns(HashSet<string> headers) =>
+        headers.Any(h => h is "date" or "transactiondate" or "posteddate" or "postingdate" or "transdate")
+        && headers.Any(h => h is "description" or "payee" or "merchant" or "name" or "details" or "transaction")
+        && (headers.Any(h => h is "amount" or "transactionamount" or "value")
+            || (headers.Any(h => h is "debit" or "withdrawal" or "moneyout" or "outflow")
+                && headers.Any(h => h is "credit" or "deposit" or "moneyin" or "inflow")));
+    private static string FindHeader(string[] headers, string[] normalized, params string[] aliases)
+    {
+        foreach (var alias in aliases)
+        {
+            var index = Array.IndexOf(normalized, alias);
+            if (index >= 0) return headers[index];
+        }
+        return string.Empty;
+    }
     private static string Normalize(string value) => new(value.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
     private static string FirstNonEmpty(params string[] values) => values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)) ?? string.Empty;
 
