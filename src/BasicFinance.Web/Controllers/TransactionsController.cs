@@ -113,6 +113,8 @@ public sealed class TransactionsController(ApplicationDbContext database, Transa
 
         database.Transactions.Add(transaction);
         await database.SaveChangesAsync(cancellationToken);
+        if (input.RememberCategoryForMerchant && input.Type != TransactionType.Transfer)
+            await LearnMerchantRuleAsync(transaction, cancellationToken);
         TempData["SuccessMessage"] = "Transaction recorded.";
         return RedirectToAction(nameof(Index), new { accountId = input.AccountId });
     }
@@ -168,6 +170,8 @@ public sealed class TransactionsController(ApplicationDbContext database, Transa
         transaction.UpdatedUtc = DateTime.UtcNow;
 
         await database.SaveChangesAsync(cancellationToken);
+        if (input.RememberCategoryForMerchant && input.Type != TransactionType.Transfer)
+            await LearnMerchantRuleAsync(transaction, cancellationToken);
         TempData["SuccessMessage"] = "Transaction updated.";
         return RedirectToAction(nameof(Index), new { accountId = input.AccountId });
     }
@@ -253,6 +257,41 @@ public sealed class TransactionsController(ApplicationDbContext database, Transa
             Id = category.Id,
             Name = category.ParentCategory == null ? category.Name : $"{category.ParentCategory.Name} — {category.Name}"
         }), "Id", "Name", selectedCategoryId);
+    }
+
+    private async Task LearnMerchantRuleAsync(FinancialTransaction transaction, CancellationToken cancellationToken)
+    {
+        if (!transaction.CategoryId.HasValue) return;
+        var merchant = TransactionRuleService.NormalizeMerchantDescription(transaction.Description);
+        if (merchant.Length < 3) return;
+
+        var duplicate = await database.TransactionRules.AnyAsync(rule => rule.IsActive
+            && rule.AccountId == transaction.AccountId
+            && rule.TransactionType == transaction.Type
+            && rule.TransactionCategoryId == transaction.CategoryId.Value
+            && rule.MatchType == TransactionRuleMatchType.Exact
+            && rule.MatchText == merchant, cancellationToken);
+        if (duplicate) return;
+
+        var category = await database.TransactionCategories.AsNoTracking()
+            .FirstOrDefaultAsync(item => item.Id == transaction.CategoryId.Value && item.IsActive, cancellationToken);
+        if (category is null) return;
+
+        var now = DateTime.UtcNow;
+        database.TransactionRules.Add(new TransactionRule
+        {
+            Name = "Learned: " + merchant[..Math.Min(70, merchant.Length)],
+            MatchText = merchant,
+            MatchType = TransactionRuleMatchType.Exact,
+            AccountId = transaction.AccountId,
+            TransactionType = transaction.Type,
+            TransactionCategoryId = category.Id,
+            Priority = 5,
+            IsActive = true,
+            CreatedUtc = now,
+            UpdatedUtc = now
+        });
+        await database.SaveChangesAsync(cancellationToken);
     }
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
