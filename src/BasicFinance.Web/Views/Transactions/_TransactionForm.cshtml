@@ -5,11 +5,45 @@
     <div class="form-field"><label asp-for="AccountId"></label><select asp-for="AccountId" asp-items="ViewBag.Accounts"><option value="">Choose account</option></select><span asp-validation-for="AccountId" class="field-error"></span></div>
     <div class="form-field"><label asp-for="Type"></label><select asp-for="Type" asp-items="Html.GetEnumSelectList<TransactionType>()"></select><span asp-validation-for="Type" class="field-error"></span></div>
     <div class="form-field"><label asp-for="RelatedAccountId"></label><select asp-for="RelatedAccountId" asp-items="ViewBag.Accounts"><option value="">Not applicable</option></select><span asp-validation-for="RelatedAccountId" class="field-error"></span><small>Only required for transfers. Source and destination must use the same currency.</small></div>
-    <div class="form-field"><label asp-for="Description"></label><input asp-for="Description" /><span asp-validation-for="Description" class="field-error"></span></div>
+    <div class="form-field"><label asp-for="Description"></label><input asp-for="Description" /><span asp-validation-for="Description" class="field-error"></span><small id="category-suggestion" aria-live="polite">Enter a description for a category suggestion.</small></div>
     <div class="form-field"><label asp-for="CategoryId"></label><select asp-for="CategoryId" asp-items="ViewBag.Categories"><option value="">Choose category</option></select><span asp-validation-for="CategoryId" class="field-error"></span><small>Choose a category that matches the transaction type.</small></div>
     <div class="form-field"><label asp-for="Amount"></label><input asp-for="Amount" type="number" min="0.01" step="0.01" /><span asp-validation-for="Amount" class="field-error"></span></div>
     <div class="form-field"><label asp-for="CurrencyCode"></label><input asp-for="CurrencyCode" maxlength="3" /><span asp-validation-for="CurrencyCode" class="field-error"></span></div>
     <div class="form-field"><label asp-for="TransactionDate"></label><input asp-for="TransactionDate" type="date" /><span asp-validation-for="TransactionDate" class="field-error"></span></div>
     <div class="form-field"><label asp-for="Reference"></label><input asp-for="Reference" /><span asp-validation-for="Reference" class="field-error"></span></div>
+    <div class="form-field"><label><input asp-for="RememberCategoryForMerchant" /> @Html.DisplayNameFor(model => model.RememberCategoryForMerchant)</label><small>Save an account-specific merchant rule after this transaction is saved.</small></div>
 </div>
 <div class="form-actions"><button class="button button-primary" type="submit">Save transaction</button><a class="button button-secondary" asp-action="Index">Cancel</a></div>
+
+<script>
+(() => {
+    const description = document.getElementById('Description');
+    const account = document.getElementById('AccountId');
+    const type = document.getElementById('Type');
+    const category = document.getElementById('CategoryId');
+    const status = document.getElementById('category-suggestion');
+    if (!description || !account || !type || !category || !status) return;
+    let controller;
+    const suggest = async () => {
+        if (!description.value.trim() || !account.value) return;
+        controller?.abort();
+        controller = new AbortController();
+        try {
+            const query = new URLSearchParams({ description: description.value, accountId: account.value, type: type.value });
+            const response = await fetch('/Transactions/SuggestCategory?' + query, { signal: controller.signal });
+            if (!response.ok) return;
+            const result = await response.json();
+            if (result.categoryId) {
+                if (!category.value) category.value = String(result.categoryId);
+                status.textContent = 'Suggested category: ' + result.categoryName + '. Review before saving.';
+            }
+            if (result.suggestedType) status.textContent += ' Possible transaction type: ' + result.suggestedType + '. Confirm manually.';
+        } catch (error) {
+            if (error.name !== 'AbortError') status.textContent = 'Suggestions are temporarily unavailable.';
+        }
+    };
+    description.addEventListener('blur', suggest);
+    account.addEventListener('change', suggest);
+    type.addEventListener('change', suggest);
+})();
+</script>
