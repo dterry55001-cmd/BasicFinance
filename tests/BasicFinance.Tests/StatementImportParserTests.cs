@@ -36,6 +36,39 @@ public sealed class StatementImportParserTests
     }
 
     [Fact]
+    public void ParseOfx_SupportsSgmlRecordsWithoutClosingTags()
+    {
+        const string statement = """
+            OFXHEADER:100
+            DATA:OFXSGML
+            <OFX>
+            <BANKTRANLIST>
+            <STMTTRN>
+            <TRNTYPE>DEBIT
+            <DTPOSTED>20261125
+            <TRNAMT>-18.50
+            <FITID>sgml-transaction-1
+            <NAME>COFFEE SHOP
+            <STMTTRN>
+            <TRNTYPE>CREDIT
+            <DTPOSTED>20261126
+            <TRNAMT>125.00
+            <FITID>sgml-transaction-2
+            <NAME>REFUND
+            </BANKTRANLIST>
+            </OFX>
+            """;
+
+        var rows = _parser.ParseOfx(statement, "account-7");
+
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(-18.50m, rows[0].SignedAmount);
+        Assert.Equal("COFFEE SHOP", rows[0].Description);
+        Assert.Equal(125.00m, rows[1].SignedAmount);
+        Assert.Equal("REFUND", rows[1].Description);
+    }
+
+    [Fact]
     public void ParseOfx_UsesProviderIdForDuplicateFingerprint()
     {
         const string first = "<STMTTRN><DTPOSTED>20261125<TRNAMT>-10.00<FITID>same-id<NAME>SHOP A</STMTTRN>";
