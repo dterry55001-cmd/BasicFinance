@@ -1,6 +1,7 @@
 using BasicFinance.Web.Data;
 using BasicFinance.Web.Models;
 using BasicFinance.Web.Services;
+using BasicFinance.Web.ViewModels;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
