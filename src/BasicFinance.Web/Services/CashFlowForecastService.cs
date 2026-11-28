@@ -50,18 +50,22 @@ public sealed class CashFlowForecastService
         IEnumerable<RecurringCashFlow> schedules,
         IEnumerable<FinancialTransaction> transactions,
         DateTime startDate,
-        int months = 6)
+        int months = 6,
+        string currencyCode = "USD")
     {
         if (months is < 1 or > 24) throw new ArgumentOutOfRangeException(nameof(months));
+        if (string.IsNullOrWhiteSpace(currencyCode) || currencyCode.Length != 3 ||
+            currencyCode.Any(c => !char.IsAsciiLetterUpper(c)))
+            throw new ArgumentException("Currency code must be three uppercase letters.", nameof(currencyCode));
         var firstMonth = new DateTime(startDate.Year, startDate.Month, 1);
         var results = new List<CashFlowActualVsForecastMonth>(months);
         for (var offset = 0; offset < months; offset++)
         {
             var monthStart = firstMonth.AddMonths(offset);
             var monthEnd = monthStart.AddMonths(1);
-            var expected = SumOccurrences(schedules, monthStart, monthEnd);
+            var expected = SumOccurrences(schedules, monthStart, monthEnd, currencyCode);
             var actualIncome = transactions
-                .Where(x => x.CurrencyCode == "USD" && x.TransactionDate >= monthStart && x.TransactionDate < monthEnd
+                .Where(x => x.CurrencyCode == currencyCode && x.TransactionDate >= monthStart && x.TransactionDate < monthEnd
                     && x.Type is TransactionType.Income or TransactionType.Deposit)
                 .Sum(x => x.Amount);
             var actualExpenses = transactions

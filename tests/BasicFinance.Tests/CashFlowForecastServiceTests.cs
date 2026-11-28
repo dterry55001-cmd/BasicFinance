@@ -394,4 +394,28 @@ public sealed class CashFlowForecastServiceTests
         Assert.Throws<ArgumentException>(() => _service.BuildForecastForCurrency([], 0m, DateTime.Today, 1, "eur"));
     }
 
+
+    [Fact]
+    public void BuildActualVsForecast_UsesSelectedCurrencyForBothSchedulesAndLedgerActuals()
+    {
+        var schedules = new[]
+        {
+            new RecurringCashFlow { Type = TransactionType.Income, Amount = 700m, CurrencyCode = "EUR", Frequency = CashFlowFrequency.Monthly, NextDueDate = new DateTime(2026, 12, 1), IsActive = true },
+            new RecurringCashFlow { Type = TransactionType.Expense, Amount = 100m, CurrencyCode = "EUR", Frequency = CashFlowFrequency.Monthly, NextDueDate = new DateTime(2026, 12, 5), IsActive = true },
+            new RecurringCashFlow { Type = TransactionType.Income, Amount = 900m, CurrencyCode = "USD", Frequency = CashFlowFrequency.Monthly, NextDueDate = new DateTime(2026, 12, 1), IsActive = true }
+        };
+        var transactions = new[]
+        {
+            new FinancialTransaction { Type = TransactionType.Income, Amount = 650m, CurrencyCode = "EUR", TransactionDate = new DateTime(2026, 12, 2) },
+            new FinancialTransaction { Type = TransactionType.Expense, Amount = 120m, CurrencyCode = "EUR", TransactionDate = new DateTime(2026, 12, 6) },
+            new FinancialTransaction { Type = TransactionType.Income, Amount = 1000m, CurrencyCode = "USD", TransactionDate = new DateTime(2026, 12, 3) }
+        };
+
+        var result = _service.BuildActualVsForecast(schedules, transactions, new DateTime(2026, 12, 1), 1, "EUR");
+
+        Assert.Equal(700m, result[0].ForecastIncome);
+        Assert.Equal(650m, result[0].ActualIncome);
+        Assert.Equal(100m, result[0].ForecastExpenses);
+        Assert.Equal(120m, result[0].ActualExpenses);
+    }
 }
