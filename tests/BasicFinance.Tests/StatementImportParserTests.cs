@@ -1,0 +1,140 @@
+using BasicFinance.Web.Services;
+using Xunit;
+
+namespace BasicFinance.Tests;
+
+public sealed class StatementImportParserTests
+{
+    private readonly InstitutionStatementParser _parser = new();
+
+    [Fact]
+    public void ParseOfx_ExtractsPostedTransactionAndStableProviderIdentity()
+    {
+        const string statement = """
+            OFXHEADER:100
+            DATA:OFXSGML
+            <OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST>
+            <STMTTRN>
+            <TRNTYPE>DEBIT
+            <DTPOSTED>20261125120000[-5:EST]
+            <TRNAMT>-42.19
+            <FITID>bank-transaction-1001
+            <NAME>GROCERY MARKET
+            <MEMO>Weekly groceries
+            </STMTTRN>
+            </BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>
+            """;
+
+        var row = Assert.Single(_parser.ParseOfx(statement, "account-7"));
+
+        Assert.Equal(new DateTime(2026, 11, 25), row.TransactionDate);
+        Assert.Equal(-42.19m, row.SignedAmount);
+        Assert.Equal("GROCERY MARKET", row.Description);
+        Assert.Equal("Weekly groceries", row.Memo);
+        Assert.Equal("bank-transaction-1001", row.SourceReference);
+        Assert.False(string.IsNullOrWhiteSpace(row.DuplicateFingerprint));
+    }
+
+    [Fact]
+    public void ParseOfx_UsesProviderIdForDuplicateFingerprint()
+    {
+        const string first = "<STMTTRN><DTPOSTED>20261125<TRNAMT>-10.00<FITID>same-id<NAME>SHOP A</STMTTRN>";
+        const string changed = "<STMTTRN><DTPOSTED>20261126<TRNAMT>-12.00<FITID>same-id<NAME>SHOP B</STMTTRN>";
+
+        var firstFingerprint = Assert.Single(_parser.ParseOfx(first, "account-7")).DuplicateFingerprint;
+        var changedFingerprint = Assert.Single(_parser.ParseOfx(changed, "account-7")).DuplicateFingerprint;
+
+        Assert.Equal(firstFingerprint, changedFingerprint);
+    }
+
+    [Fact]
+    public void ParseQif_ParsesSignedAmountDatePayeeMemoAndCheckNumber()
+    {
+        const string statement = """
+            !Type:Bank
+            D11/25'2026
+            T-84.35
+            CX
+            N1042
+            PGROCERY MARKET
+            MWeekly groceries
+            LFood:Groceries
+            ^
+            """;
+
+        var row = Assert.Single(_parser.ParseQif(statement, "account-9"));
+
+        Assert.Equal(new DateTime(2026, 11, 25), row.TransactionDate);
+        Assert.Equal(-84.35m, row.SignedAmount);
+        Assert.Equal("GROCERY MARKET", row.Description);
+        Assert.Equal("Weekly groceries", row.Memo);
+        Assert.Equal("1042", row.CheckNumber);
+        Assert.Equal("Food:Groceries", row.SourceCategory);
+        Assert.Null(row.ValidationError);
+    }
+
+    [Fact]
+    public void ParseQif_KeepsMalformedRowsForPreviewWithValidationError()
+    {
+        const string statement = """
+            !Type:Bank
+            Dnot-a-date
+            Tnot-an-amount
+            PUnusable row
+            ^
+            """;
+
+        var row = Assert.Single(_parser.ParseQif(statement, "account-9"));
+
+        Assert.Null(row.TransactionDate);
+        Assert.Null(row.SignedAmount);
+        Assert.NotNull(row.ValidationError);
+        Assert.Null(row.DuplicateFingerprint);
+    }
+
+    [Fact]
+    public void ParseChaseCsv_ParsesNegativeAmountAndPostingDate()
+    {
+        const string statement = """
+            Transaction Date,Post Date,Description,Category,Type,Amount,Memo
+            11/25/2026,11/26/2026,GROCERY MARKET,Groceries,Sale,-84.35,Weekly shop
+            """;
+
+        var row = Assert.Single(_parser.Parse(statement, StatementSourceProfile.ChaseBanking, "account-2"));
+
+        Assert.Equal(new DateTime(2026, 11, 25), row.TransactionDate);
+        Assert.Equal(new DateTime(2026, 11, 26), row.PostingDate);
+        Assert.Equal(-84.35m, row.SignedAmount);
+        Assert.Equal("GROCERY MARKET", row.Description);
+        Assert.Equal("Groceries", row.SourceCategory);
+    }
+
+    [Fact]
+    public void ParseCsv_RejectsUnterminatedQuotedField()
+    {
+        const string statement = """
+            Transaction Date,Post Date,Description,Category,Type,Amount,Memo
+            11/25/2026,11/26/2026,"GROCERY MARKET,Groceries,Sale,-84.35,Weekly shop
+            """;
+
+        Assert.Throws<InvalidDataException>(() =>
+            _parser.Parse(statement, StatementSourceProfile.ChaseBanking, "account-2"));
+    }
+
+    [Fact]
+    public void DuplicateFingerprint_IsScopedToAccount()
+    {
+        var row = new ParsedStatementRow
+        {
+            TransactionDate = new DateTime(2026, 11, 25),
+            PostingDate = new DateTime(2026, 11, 26),
+            Description = "GROCERY MARKET",
+            SignedAmount = -84.35m
+        };
+
+        var first = InstitutionStatementParser.BuildFingerprint(StatementSourceProfile.ChaseBanking, "account-1", row);
+        var second = InstitutionStatementParser.BuildFingerprint(StatementSourceProfile.ChaseBanking, "account-2", row);
+
+        Assert.NotEqual(first, second);
+    }
+}
