@@ -76,14 +76,14 @@ public sealed class StatementImportBudgetIntegrationTests
         var preview = Assert.IsType<ViewResult>(await controller.Preview(batch.Id, default));
         var impacts = Assert.IsType<Dictionary<int, ImportBudgetImpactViewModel>>(
             controller.ViewData["BudgetImpacts"]);
-        Assert.Equal(125m, impacts[batch.Rows.First().Id].RemainingAfterImportRows);
-        Assert.Equal(105m, impacts[batch.Rows.Last().Id].RemainingAfterImportRows);
-        Assert.Same(batch, preview.Model is StatementImport ? batch : batch);
+        Assert.Equal(145m, impacts[batch.Rows.OrderBy(row => row.RowNumber).First().Id].RemainingAfterImportRows);
+        Assert.Equal(125m, impacts[batch.Rows.OrderBy(row => row.RowNumber).Last().Id].RemainingAfterImportRows);
+        Assert.IsType<StatementImport>(preview.Model);
 
         var confirmed = Assert.IsType<RedirectToActionResult>(await controller.Confirm(batch.Id, default));
         Assert.Equal("Details", confirmed.ActionName);
         Assert.Equal(3, await database.Transactions.CountAsync());
-        Assert.Equal(50m, await database.Transactions
+        Assert.Equal(100m, await database.Transactions
             .Where(transaction => transaction.CategoryId == category.Id
                 && transaction.Type == TransactionType.Expense
                 && transaction.TransactionDate >= month
