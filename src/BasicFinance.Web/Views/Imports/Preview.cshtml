@@ -142,7 +142,9 @@ else
                     <td>@(row.Price?.ToString("N4") ?? row.UnitValue?.ToString("N6") ?? "—")</td>
                     <td>@(row.SourceSignedAmount?.ToString("N2") ?? row.Amount.ToString("N2")) @Model.Account.CurrencyCode</td>
                     <td>
-                        @if (Model.Status == StatementImportStatus.Preview && row.ValidationError is null && !row.IsDuplicate && !row.IsImported)
+                        @if (Model.Status == StatementImportStatus.Preview && row.ValidationError is null &&
+                            !row.IsDuplicate && !row.IsImported &&
+                            row.Decision is not StatementImportRowDecision.MatchExisting and not StatementImportRowDecision.Skip)
                         {
                             <form asp-action="SaveCategoryMapping" asp-route-id="@Model.Id" method="post" class="row-review-form">
                                 <input type="hidden" name="rowId" value="@row.Id" />
