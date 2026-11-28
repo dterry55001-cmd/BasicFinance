@@ -76,6 +76,18 @@ public sealed class StatementImportPreparationService(
             .Where(transaction => !string.IsNullOrWhiteSpace(transaction.ImportFingerprint))
             .Select(transaction => transaction.ImportFingerprint!)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var recentMerchantCategories = await database.Transactions.AsNoTracking()
+            .Where(transaction => transaction.AccountId == account.Id
+                && transaction.CategoryId != null
+                && transaction.TransactionDate >= DateTime.Today.AddMonths(-12))
+            .OrderByDescending(transaction => transaction.TransactionDate)
+            .Take(1000)
+            .Select(transaction => new { transaction.Description, transaction.CategoryId })
+            .ToListAsync(cancellationToken);
+        var activeCategories = await database.TransactionCategories.AsNoTracking()
+            .Where(category => category.IsActive)
+            .ToDictionaryAsync(category => category.Id, cancellationToken);
+
         var seenInFile = new HashSet<string>(StringComparer.Ordinal);
         foreach (var parsed in parsedRows)
         {
@@ -92,6 +104,22 @@ public sealed class StatementImportPreparationService(
                 {
                     row.CategoryId = suggestion.Id;
                     row.CategorySuggestedByRule = true;
+                }
+                else
+                {
+                    var normalizedMerchant = TransactionRuleService.NormalizeMerchantDescription(row.Description);
+                    var historical = recentMerchantCategories
+                        .Where(item => TransactionRuleService.NormalizeMerchantDescription(item.Description) == normalizedMerchant)
+                        .GroupBy(item => item.CategoryId)
+                        .OrderByDescending(group => group.Count())
+                        .Select(group => group.Key)
+                        .FirstOrDefault();
+                    if (historical.HasValue && activeCategories.TryGetValue(historical.Value, out var historicalCategory)
+                        && StatementImportPreparationService.IsCompatible(historicalCategory.Type, row.Type))
+                    {
+                        row.CategoryId = historicalCategory.Id;
+                        row.CategorySuggestedByRule = true;
+                    }
                 }
             }
             if (!string.IsNullOrWhiteSpace(row.DuplicateFingerprint))
