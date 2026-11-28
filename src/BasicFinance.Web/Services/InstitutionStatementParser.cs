@@ -91,7 +91,7 @@ public sealed class InstitutionStatementParser
         if (ContainsAll(headers, ChaseHeaders)) return StatementSourceProfile.ChaseBanking;
         // Generic CSV accepts common bank exports with a signed Amount or Debit/Credit columns.
         // Robinhood Bank remains an explicit selection because its layout is not unique.
-        if (HasGenericCsvColumns(headers)) return StatementSourceProfile.GenericCsv;
+        if (HasGenericCsvColumns(headers) && (headers.Any(h => h is "debit" or "withdrawal" or "moneyout" or "outflow") || headers.Any(h => h is "credit" or "deposit" or "moneyin" or "inflow") || headers.Any(h => h is "transactiondate" or "merchant" or "posteddate" or "postingdate" or "transdate"))) return StatementSourceProfile.GenericCsv;
         return StatementSourceProfile.Unknown;
     }
 
