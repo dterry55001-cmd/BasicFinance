@@ -144,6 +144,22 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
         var account = await database.Accounts.FirstOrDefaultAsync(x => x.Id == batch.AccountId && x.Status != AccountStatus.Archived, cancellationToken);
         if (account is null) return BadRequest("The selected account is no longer available.");
 
+        foreach (var matchedRow in batch.Rows.Where(row =>
+            row.Decision == StatementImportRowDecision.MatchExisting))
+        {
+            var linkIsStillValid = matchedRow.MatchedTransactionId.HasValue &&
+                await database.Transactions.AnyAsync(transaction =>
+                    transaction.Id == matchedRow.MatchedTransactionId.Value &&
+                    transaction.AccountId == batch.AccountId &&
+                    transaction.Amount == matchedRow.Amount &&
+                    transaction.Type == matchedRow.Type,
+                    cancellationToken);
+            if (!linkIsStillValid)
+                return BadRequest($"The existing transaction linked to statement row {matchedRow.RowNumber} is no longer valid for this account. Reopen the preview and reconcile it again.");
+        }
+
+        await using var confirmationTransaction =
+            await database.Database.BeginTransactionAsync(cancellationToken);
         var seenDuringConfirmation = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var row in batch.Rows.Where(x =>
             x.ValidationError is null && !x.IsImported && !x.RequiresReview &&
@@ -222,6 +238,7 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
                 : StatementImportStatus.Completed;
         batch.CompletedUtc = batch.Status == StatementImportStatus.Preview ? null : DateTime.UtcNow;
         await database.SaveChangesAsync(cancellationToken);
+        await confirmationTransaction.CommitAsync(cancellationToken);
         TempData["SuccessMessage"] = $"Import processing saved. {batch.Rows.Count(x => x.IsImported)} transaction(s) added; {batch.Rows.Count(x => x.Decision == StatementImportRowDecision.MatchExisting)} matched to existing transactions; {batch.Rows.Count(x => x.Decision == StatementImportRowDecision.Skip)} row(s) skipped by choice; {batch.Rows.Count(x => x.IsDuplicate && x.Decision == StatementImportRowDecision.Undecided)} duplicate(s) skipped; {batch.Rows.Count(x => x.RequiresReview)} row(s) remain for review.";
         return RedirectToAction(nameof(Details), new { id });
     }
