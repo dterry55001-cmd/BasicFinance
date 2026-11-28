@@ -19,11 +19,8 @@ public sealed class StatementImportReconciliation : Migration
             nullable: false,
             defaultValue: 0);
 
-        migrationBuilder.AddColumn<int>(
-            name: "MatchedTransactionId",
-            table: "StatementImportRows",
-            type: "INTEGER",
-            nullable: true);
+        migrationBuilder.Sql(
+            "ALTER TABLE \"StatementImportRows\" ADD COLUMN \"MatchedTransactionId\" INTEGER NULL REFERENCES \"Transactions\" (\"Id\") ON DELETE RESTRICT;");
 
         migrationBuilder.AddColumn<DateTime>(
             name: "ReconciledUtc",
@@ -36,21 +33,10 @@ public sealed class StatementImportReconciliation : Migration
             table: "StatementImportRows",
             column: "MatchedTransactionId");
 
-        migrationBuilder.AddForeignKey(
-            name: "FK_StatementImportRows_Transactions_MatchedTransactionId",
-            table: "StatementImportRows",
-            column: "MatchedTransactionId",
-            principalTable: "Transactions",
-            principalColumn: "Id",
-            onDelete: ReferentialAction.Restrict);
     }
 
     protected override void Down(MigrationBuilder migrationBuilder)
     {
-        migrationBuilder.DropForeignKey(
-            name: "FK_StatementImportRows_Transactions_MatchedTransactionId",
-            table: "StatementImportRows");
-
         migrationBuilder.DropIndex(
             name: "IX_StatementImportRows_MatchedTransactionId",
             table: "StatementImportRows");
