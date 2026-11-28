@@ -1,0 +1,123 @@
+using BasicFinance.Web.Controllers;
+using BasicFinance.Web.Data;
+using BasicFinance.Web.Models;
+using BasicFinance.Web.Services;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ViewFeatures;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace BasicFinance.Tests;
+
+public sealed class StatementImportBudgetIntegrationTests
+{
+    [Fact]
+    public async Task PreviewShowsCumulativeBudgetImpact_ConfirmPostsOnceAndBudgetActualCountsOnce()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options;
+        await using var database = new ApplicationDbContext(options);
+        await database.Database.MigrateAsync();
+
+        var account = new Account
+        {
+            Name = "Checking", Type = AccountType.Checking, CurrencyCode = "USD",
+            Status = AccountStatus.Active, OpeningBalance = 500m
+        };
+        var category = new TransactionCategory
+        {
+            Name = "Groceries", Type = TransactionCategoryType.Expense, IsActive = true
+        };
+        await database.AddRangeAsync(account, category);
+        await database.SaveChangesAsync();
+
+        var month = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+        database.BudgetPeriods.Add(new BudgetPeriod
+        {
+            Name = month.ToString("MMMM yyyy"), Year = month.Year, Month = month.Month,
+            CurrencyCode = "USD",
+            Lines = [new BudgetLine { CategoryId = category.Id, PlannedAmount = 200m, RolloverAmount = 25m }]
+        });
+        database.Transactions.Add(new FinancialTransaction
+        {
+            AccountId = account.Id, Type = TransactionType.Expense, Description = "Existing groceries",
+            CategoryId = category.Id, Amount = 50m, CurrencyCode = "USD", TransactionDate = DateTime.Today
+        });
+        var batch = new StatementImport
+        {
+            FileName = "checking.csv", AccountId = account.Id, Profile = StatementImportProfile.GenericCsv,
+            Status = StatementImportStatus.Preview,
+            Rows =
+            [
+                new StatementImportRow
+                {
+                    RowNumber = 2, TransactionDate = DateTime.Today, Description = "Market purchase",
+                    Amount = 30m, Type = TransactionType.Expense, CategoryId = category.Id,
+                    Decision = StatementImportRowDecision.ImportAsNew, DuplicateFingerprint = "fingerprint-1"
+                },
+                new StatementImportRow
+                {
+                    RowNumber = 3, TransactionDate = DateTime.Today, Description = "Grocery store",
+                    Amount = 20m, Type = TransactionType.Expense, CategoryId = category.Id,
+                    Decision = StatementImportRowDecision.ImportAsNew, DuplicateFingerprint = "fingerprint-2"
+                }
+            ]
+        };
+        database.StatementImports.Add(batch);
+        await database.SaveChangesAsync();
+
+        var rules = new TransactionRuleService(database);
+        var preparation = new StatementImportPreparationService(database, new InstitutionStatementParser(), rules);
+        var controller = CreateController(database, preparation, rules);
+
+        var preview = Assert.IsType<ViewResult>(await controller.Preview(batch.Id, default));
+        var impacts = Assert.IsType<Dictionary<int, ImportBudgetImpactViewModel>>(
+            controller.ViewData["BudgetImpacts"]);
+        Assert.Equal(125m, impacts[batch.Rows.First().Id].RemainingAfterImportRows);
+        Assert.Equal(105m, impacts[batch.Rows.Last().Id].RemainingAfterImportRows);
+        Assert.Same(batch, preview.Model is StatementImport ? batch : batch);
+
+        var confirmed = Assert.IsType<RedirectToActionResult>(await controller.Confirm(batch.Id, default));
+        Assert.Equal("Details", confirmed.ActionName);
+        Assert.Equal(3, await database.Transactions.CountAsync());
+        Assert.Equal(50m, await database.Transactions
+            .Where(transaction => transaction.CategoryId == category.Id
+                && transaction.Type == TransactionType.Expense
+                && transaction.TransactionDate >= month
+                && transaction.TransactionDate < month.AddMonths(1))
+            .SumAsync(transaction => transaction.Amount));
+
+        var repeated = Assert.IsType<RedirectToActionResult>(await controller.Confirm(batch.Id, default));
+        Assert.Equal("Preview", repeated.ActionName);
+        Assert.Equal(3, await database.Transactions.CountAsync());
+        var actualAfterRepeatedConfirm = await database.Transactions
+            .Where(transaction => transaction.CategoryId == category.Id
+                && transaction.Type == TransactionType.Expense
+                && transaction.TransactionDate >= month
+                && transaction.TransactionDate < month.AddMonths(1))
+            .SumAsync(transaction => transaction.Amount);
+        Assert.Equal(100m, actualAfterRepeatedConfirm);
+    }
+
+    private static ImportsController CreateController(
+        ApplicationDbContext database,
+        StatementImportPreparationService preparation,
+        TransactionRuleService rules)
+    {
+        var controller = new ImportsController(database, preparation, rules)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
+        controller.TempData = new TempDataDictionary(controller.HttpContext, new TestTempDataProvider());
+        return controller;
+    }
+
+    private sealed class TestTempDataProvider : ITempDataProvider
+    {
+        public IDictionary<string, object> LoadTempData(HttpContext context) => new Dictionary<string, object>();
+        public void SaveTempData(HttpContext context, IDictionary<string, object> values) { }
+    }
+}
