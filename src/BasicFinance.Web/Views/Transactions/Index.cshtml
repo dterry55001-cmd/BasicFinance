@@ -44,7 +44,6 @@ else
                         var transactionCategories = ViewData["TransactionCategories"] as IReadOnlyList<TransactionCategory> ?? Array.Empty<TransactionCategory>();
                     }
                     <form asp-action="UpdateCategory" method="post" class="inline-category-editor">
-                        @Html.AntiForgeryToken()
                         <input type="hidden" name="id" value="@transaction.Id" />
                         <input type="hidden" name="accountId" value="@ViewData["AccountId"]" />
                         <input type="hidden" name="from" value="@ViewData["From"]" />
