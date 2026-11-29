@@ -54,7 +54,7 @@
     <section class="panel">
         <h2>Budget overview</h2>
         <p class="metric-value">@Model.PlannedBudgetTotal.ToString("N2") @Model.ReportingCurrency</p>
-        <p class="muted">@Model.BudgetLineCount budget lines for the current month, including rollover amounts.</p>
+        <p class="muted">@Model.BudgetLineCount budget lines. Actual posted expenses: @Model.BudgetActualTotal.ToString("N2") @Model.ReportingCurrency. Remaining: @Model.BudgetRemainingTotal.ToString("N2") @Model.ReportingCurrency.</p>
     </section>
     <section class="panel">
         <h2>Savings goals</h2>
