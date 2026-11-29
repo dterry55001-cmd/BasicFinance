@@ -353,6 +353,7 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
         foreach (var row in eligibleRows)
         {
             row.CategoryId = category.Id;
+            row.Category = category.Name;
             row.CategorySuggestedByRule = false;
         }
 
@@ -387,6 +388,7 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
         }
 
         row.CategoryId = category?.Id;
+        row.Category = category?.Name;
         row.CategorySuggestedByRule = false;
         if (applyToFutureImports && category is not null && !string.IsNullOrWhiteSpace(row.SourceCategory)
             && batch.Profile != StatementImportProfile.Unknown)
