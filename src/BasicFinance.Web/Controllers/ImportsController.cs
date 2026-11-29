@@ -206,6 +206,11 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
 
         await using var confirmationTransaction =
             await database.Database.BeginTransactionAsync(cancellationToken);
+        var categoryIds = batch.Rows.Where(row => row.CategoryId.HasValue)
+            .Select(row => row.CategoryId!.Value).Distinct().ToList();
+        var categoryNames = await database.TransactionCategories.AsNoTracking()
+            .Where(category => categoryIds.Contains(category.Id))
+            .ToDictionaryAsync(category => category.Id, category => category.Name, cancellationToken);
         var seenDuringConfirmation = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var row in batch.Rows.Where(x =>
             x.ValidationError is null && !x.IsImported && !x.RequiresReview &&
@@ -231,7 +236,9 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
                 AccountId = batch.AccountId,
                 Type = row.Type,
                 Description = row.Description,
-                Category = row.Category,
+                Category = row.Category ??
+                    (row.CategoryId.HasValue && categoryNames.TryGetValue(row.CategoryId.Value, out var categoryName)
+                        ? categoryName : null),
                 CategoryId = row.CategoryId,
                 Amount = row.Amount,
                 CurrencyCode = account.CurrencyCode,
