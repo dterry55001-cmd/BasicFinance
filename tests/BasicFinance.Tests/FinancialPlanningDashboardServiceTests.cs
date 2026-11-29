@@ -124,6 +124,38 @@ public sealed class FinancialPlanningDashboardServiceTests
         Assert.Equal(100m, Assert.Single(result.CurrencySummaries).TotalAssets);
     }
 
+    [Fact]
+    public async Task BuildAsync_ReportsLedgerBudgetActualsAndCashFlowByCurrency()
+    {
+        var data = CreateData(
+            accounts: [Account(1, AccountType.Checking, "USD", 1200m), Account(2, AccountType.Debt, "USD", 300m)],
+            budgets:
+            [
+                new PlanningBudgetInput(1, 2026, 11, "USD", 10, "Groceries", 500m, 25m, 125m),
+                new PlanningBudgetInput(2, 2026, 11, "EUR", 11, "Travel", 700m, 0m, 80m)
+            ],
+            cashFlowActuals:
+            [
+                new PlanningCashFlowActualInput("USD", 900m, 450m),
+                new PlanningCashFlowActualInput("EUR", 200m, 80m)
+            ]);
+
+        var result = await new FinancialPlanningDashboardService(new StubProvider(data))
+            .BuildAsync(new DateOnly(2026, 11, 27), "USD");
+
+        Assert.Equal(525m, result.PlannedBudgetTotal);
+        Assert.Equal(125m, result.BudgetActualTotal);
+        Assert.Equal(400m, result.BudgetRemainingTotal);
+        Assert.Equal(900m, result.ActualIncomeTotal);
+        Assert.Equal(450m, result.ActualExpenseTotal);
+        Assert.Equal(450m, result.NetCashFlowTotal);
+
+        var usd = Assert.Single(result.CurrencySummaries.Where(summary => summary.CurrencyCode == "USD"));
+        Assert.Equal(900m, usd.ActualIncome);
+        Assert.Equal(450m, usd.ActualExpenses);
+        Assert.Equal(450m, usd.NetCashFlow);
+    }
+
     private static PlanningAccountInput Account(int id, AccountType type, string currency, decimal balance) =>
         new(id, $"Account {id}", type, currency, balance, null, null, null, null, null, null, null);
 
@@ -133,9 +165,10 @@ public sealed class FinancialPlanningDashboardServiceTests
         IReadOnlyList<PlanningBudgetInput>? budgets = null,
         IReadOnlyList<PlanningSavingsGoalInput>? savings = null,
         IReadOnlyList<string>? warnings = null,
-        IReadOnlyList<PlanningSourceMetadata>? sources = null) =>
+        IReadOnlyList<PlanningSourceMetadata>? sources = null,
+        IReadOnlyList<PlanningCashFlowActualInput>? cashFlowActuals = null) =>
         new(new DateOnly(2026, 11, 27), "USD", accounts, debts ?? [], budgets ?? [], savings ?? [],
-            [], [], sources ?? [], warnings ?? []);
+            [], [], sources ?? [], warnings ?? [], cashFlowActuals ?? []);
 
     private sealed class StubProvider(FinancialPlanningData data) : IFinancialPlanningDataProvider
     {
