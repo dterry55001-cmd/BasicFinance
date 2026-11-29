@@ -35,7 +35,9 @@ The application starts with no user financial records. No legacy finance applica
 
 ### Statement imports
 
-- CSV upload with a 10 MB size limit, institution profile selection, durable preview, and confirmation
+- One active import at a time: each operation selects one account and uploads one statement file; a new import is blocked until the current preview is completed or resolved
+- CSV, OFX, QFX, and QIF upload with a 10 MB size limit, institution profile selection, durable preview, and confirmation
+- Generic CSV header detection and amount/date normalization, plus institution-specific layouts
 - Six institution-specific layouts: UBS Brokerage, LifeSight Retirement, Atomic Banking, Robinhood Brokerage, Robinhood Bank, and Chase Banking
 - Source headers and original source values are retained in the import record and copied to posted ledger transactions; UBS account numbers are masked to the last four digits
 - Distinct activity, processing, posting, effective, and settlement dates are retained independently where supplied
@@ -48,7 +50,7 @@ The application starts with no user financial records. No legacy finance applica
 - Robinhood Bank's generic Date/Description/Amount layout requires explicit profile selection
 - Import history records row-level validation, duplicate, and review status
 
-Imports are persisted as unposted preview batches. Only valid, non-duplicate rows not flagged for review are posted when the user confirms. OFX/QFX, configurable Robinhood transaction-code mappings, and a workflow to resolve held-for-review rows remain future work.
+Imports are persisted as unposted preview batches. Only valid, non-duplicate rows not flagged for review are posted when the user confirms. Reconciliation supports matching existing transactions, importing eligible rows as new, or skipping rows. Categories can be assigned in preview, bulk-assigned, suggested from rules and transaction history, and mapped from source categories for future imports. Budget impact is previewed for eligible expense rows. The import creation service enforces the single-active-preview rule inside a serializable database transaction. Configurable Robinhood transaction-code mappings and a general workflow to resolve institution-held rows remain future work.
 
 ## Run locally
 
