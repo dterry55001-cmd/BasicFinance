@@ -63,8 +63,8 @@
     </section>
     <section class="panel">
         <h2>Debt data quality</h2>
-        <p class="metric-value">@Model.DebtAccountsMissingDetails</p>
-        <p class="muted">Debt accounts missing an interest rate or minimum payment.</p>
+        <p class="metric-value">@Model.DebtBalanceTotal.ToString("N2") @Model.ReportingCurrency</p>
+        <p class="muted">@Model.DebtAccountCount debt accounts. @Model.DebtAccountsMissingDetails are missing an interest rate or minimum payment.</p>
     </section>
 </div>
 
