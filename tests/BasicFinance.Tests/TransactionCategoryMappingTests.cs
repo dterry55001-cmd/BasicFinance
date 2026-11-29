@@ -70,7 +70,7 @@ public sealed class TransactionCategoryMappingTests
             account.Id, "atomic.csv", statement, StatementSourceProfile.AtomicBanking);
 
         var row = Assert.Single(batch.Rows);
-        Assert.Equal("  groceries  ", row.SourceCategory);
+        Assert.Equal("groceries", row.SourceCategory);
         Assert.Equal(groceries.Id, row.CategoryId);
         Assert.Equal("Groceries", row.Category);
         Assert.False(row.CategorySuggestedByRule);
