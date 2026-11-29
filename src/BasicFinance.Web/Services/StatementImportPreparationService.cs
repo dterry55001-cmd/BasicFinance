@@ -87,6 +87,14 @@ public sealed class StatementImportPreparationService(
         var activeCategories = await database.TransactionCategories.AsNoTracking()
             .Where(category => category.IsActive)
             .ToDictionaryAsync(category => category.Id, cancellationToken);
+        // Atomic supplies its own Transaction Category value. When that value
+        // exactly matches one active BasicFinance category, map it automatically.
+        // Ambiguous names and incompatible category types are deliberately left
+        // for the user to map in the import preview.
+        var categoryNameLookup = activeCategories.Values
+            .GroupBy(category => NormalizeCategory(category.Name), StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Key.Length > 0 && group.Count() == 1)
+            .ToDictionary(group => group.Key, group => group.Single(), StringComparer.OrdinalIgnoreCase);
 
         var seenInFile = new HashSet<string>(StringComparer.Ordinal);
         foreach (var parsed in parsedRows)
@@ -95,7 +103,20 @@ public sealed class StatementImportPreparationService(
             var sourceCategory = NormalizeCategory(row.SourceCategory);
             if (sourceCategory.Length > 0 && mappingLookup.TryGetValue(sourceCategory, out var mappedCategory)
                 && IsCompatible(mappedCategory.Type, row.Type))
+            {
                 row.CategoryId = mappedCategory.Id;
+                row.Category = mappedCategory.Name;
+            }
+
+            // Atomic's Transaction Category should populate the BasicFinance
+            // category when the source label exactly matches an active category.
+            if (!row.CategoryId.HasValue && sourceCategory.Length > 0 &&
+                categoryNameLookup.TryGetValue(sourceCategory, out var exactCategory) &&
+                IsCompatible(exactCategory.Type, row.Type))
+            {
+                row.CategoryId = exactCategory.Id;
+                row.Category = exactCategory.Name;
+            }
 
             if (!row.CategoryId.HasValue)
             {
@@ -103,6 +124,7 @@ public sealed class StatementImportPreparationService(
                 if (suggestion is not null)
                 {
                     row.CategoryId = suggestion.Id;
+                    row.Category = suggestion.Name;
                     row.CategorySuggestedByRule = true;
                 }
                 else
@@ -118,6 +140,7 @@ public sealed class StatementImportPreparationService(
                         && StatementImportPreparationService.IsCompatible(historicalCategory.Type, row.Type))
                     {
                         row.CategoryId = historicalCategory.Id;
+                        row.Category = historicalCategory.Name;
                         row.CategorySuggestedByRule = true;
                     }
                 }
