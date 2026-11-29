@@ -23,7 +23,11 @@ public sealed class FinancialPlanningDashboardService(IFinancialPlanningDataProv
                     assets.Where(x => x.AccountType is AccountType.Checking or AccountType.Savings or AccountType.Cash).Sum(x => x.Balance),
                     assets.Where(x => x.AccountType == AccountType.Retirement).Sum(x => x.Balance),
                     assets.Length,
-                    liabilities.Length);
+                    liabilities.Length,
+                    data.CashFlowActuals?.FirstOrDefault(actual => string.Equals(actual.CurrencyCode, group.Key, StringComparison.OrdinalIgnoreCase))?.Income ?? 0m,
+                    data.CashFlowActuals?.FirstOrDefault(actual => string.Equals(actual.CurrencyCode, group.Key, StringComparison.OrdinalIgnoreCase))?.Expenses ?? 0m,
+                    (data.CashFlowActuals?.FirstOrDefault(actual => string.Equals(actual.CurrencyCode, group.Key, StringComparison.OrdinalIgnoreCase))?.Income ?? 0m)
+                        - (data.CashFlowActuals?.FirstOrDefault(actual => string.Equals(actual.CurrencyCode, group.Key, StringComparison.OrdinalIgnoreCase))?.Expenses ?? 0m));
             }).ToArray();
 
         var matchingBudgets = data.Budgets
@@ -39,6 +43,11 @@ public sealed class FinancialPlanningDashboardService(IFinancialPlanningDataProv
             Warnings = data.Warnings,
             BudgetLineCount = matchingBudgets.Length,
             PlannedBudgetTotal = matchingBudgets.Sum(x => x.PlannedAmount + x.RolloverAmount),
+            BudgetActualTotal = matchingBudgets.Sum(x => x.ActualAmount),
+            BudgetRemainingTotal = matchingBudgets.Sum(x => x.PlannedAmount + x.RolloverAmount - x.ActualAmount),
+            ActualIncomeTotal = data.CashFlowActuals?.Where(x => string.Equals(x.CurrencyCode, reportingCurrency, StringComparison.OrdinalIgnoreCase)).Sum(x => x.Income) ?? 0m,
+            ActualExpenseTotal = data.CashFlowActuals?.Where(x => string.Equals(x.CurrencyCode, reportingCurrency, StringComparison.OrdinalIgnoreCase)).Sum(x => x.Expenses) ?? 0m,
+            NetCashFlowTotal = data.CashFlowActuals?.Where(x => string.Equals(x.CurrencyCode, reportingCurrency, StringComparison.OrdinalIgnoreCase)).Sum(x => x.Income - x.Expenses) ?? 0m,
             SavingsGoalCount = matchingGoals.Length,
             SavingsGoalProgressTotal = matchingGoals.Sum(x => x.CurrentAmount),
             SavingsGoalTargetTotal = matchingGoals.Sum(x => x.TargetAmount),
