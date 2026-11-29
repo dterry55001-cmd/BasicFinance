@@ -38,6 +38,82 @@ public sealed class TransactionCategoryMappingTests
             StatementImportPreparationService.IsCompatible(categoryType, transactionType));
     }
     [Fact]
+    public async Task PrepareAtomicImport_MapsSourceTransactionCategoryToBudgetCategory()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseSqlite(connection).Options;
+        await using var database = new ApplicationDbContext(options);
+        await database.Database.EnsureCreatedAsync();
+
+        var account = new Account
+        {
+            Name = "Atomic Checking", Type = AccountType.Checking,
+            CurrencyCode = "USD", Status = AccountStatus.Active, OpeningBalance = 0m
+        };
+        var groceries = new TransactionCategory
+        {
+            Name = "Groceries", Type = TransactionCategoryType.Expense, IsActive = true
+        };
+        await database.AddRangeAsync(account, groceries);
+        await database.SaveChangesAsync();
+
+        const string statement = """
+            Transaction ID,Posting Date,Effective Date,Transaction Type,Posting Status,Amount,Check Number,Reference Number,Description,Transaction Category,Type,Balance,Memo,Extended Description
+            atomic-001,11/25/2026,11/25/2026,Debit,Posted,-84.35,,,GROCERY MARKET,  groceries  ,Purchase,1200.00,Weekly shop,
+            """;
+
+        var preparation = new StatementImportPreparationService(
+            database, new InstitutionStatementParser(), new TransactionRuleService(database));
+        var batch = await preparation.PrepareAsync(
+            account.Id, "atomic.csv", statement, StatementSourceProfile.AtomicBanking);
+
+        var row = Assert.Single(batch.Rows);
+        Assert.Equal("  groceries  ", row.SourceCategory);
+        Assert.Equal(groceries.Id, row.CategoryId);
+        Assert.Equal("Groceries", row.Category);
+        Assert.False(row.CategorySuggestedByRule);
+    }
+
+    [Fact]
+    public async Task PrepareAtomicImport_DoesNotMapIncompatibleSourceCategory()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseSqlite(connection).Options;
+        await using var database = new ApplicationDbContext(options);
+        await database.Database.EnsureCreatedAsync();
+
+        var account = new Account
+        {
+            Name = "Atomic Checking", Type = AccountType.Checking,
+            CurrencyCode = "USD", Status = AccountStatus.Active, OpeningBalance = 0m
+        };
+        var income = new TransactionCategory
+        {
+            Name = "Salary", Type = TransactionCategoryType.Income, IsActive = true
+        };
+        await database.AddRangeAsync(account, income);
+        await database.SaveChangesAsync();
+
+        const string statement = """
+            Transaction ID,Posting Date,Effective Date,Transaction Type,Posting Status,Amount,Check Number,Reference Number,Description,Transaction Category,Type,Balance,Memo,Extended Description
+            atomic-002,11/25/2026,11/25/2026,Debit,Posted,-84.35,,,GROCERY MARKET,Salary,Purchase,1200.00,Weekly shop,
+            """;
+
+        var preparation = new StatementImportPreparationService(
+            database, new InstitutionStatementParser(), new TransactionRuleService(database));
+        var batch = await preparation.PrepareAsync(
+            account.Id, "atomic.csv", statement, StatementSourceProfile.AtomicBanking);
+
+        var row = Assert.Single(batch.Rows);
+        Assert.Equal("Salary", row.SourceCategory);
+        Assert.Null(row.CategoryId);
+    }
+
+    [Fact]
     public async Task ApplicationModel_CreatesCategoryAndMappingSchema()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
