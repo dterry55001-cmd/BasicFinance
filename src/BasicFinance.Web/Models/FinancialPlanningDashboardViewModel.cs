@@ -32,5 +32,7 @@ public sealed class FinancialPlanningDashboardViewModel
     public int SavingsGoalCount { get; init; }
     public decimal SavingsGoalProgressTotal { get; init; }
     public decimal SavingsGoalTargetTotal { get; init; }
+    public decimal DebtBalanceTotal { get; init; }
+    public int DebtAccountCount { get; init; }
     public int DebtAccountsMissingDetails { get; init; }
 }
