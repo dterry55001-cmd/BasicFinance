@@ -81,6 +81,7 @@ public sealed class TransactionsController(ApplicationDbContext database, Transa
         ViewData["To"] = to?.ToString("yyyy-MM-dd");
         ViewData["Search"] = search;
         ViewData["Period"] = period;
+        ViewData["TransactionCategories"] = filterCategories;
 
         return View(await query.OrderByDescending(t => t.TransactionDate).ThenByDescending(t => t.Id).ToListAsync(cancellationToken));
     }
@@ -267,6 +268,46 @@ public sealed class TransactionsController(ApplicationDbContext database, Transa
             await LearnMerchantRuleAsync(transaction, cancellationToken);
         TempData["SuccessMessage"] = "Transaction updated.";
         return RedirectToAction(nameof(Index), new { accountId = input.AccountId });
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> UpdateCategory(
+        int id, int? categoryId, int? accountId, DateTime? from, DateTime? to,
+        string? search, int? filterCategoryId, string? period,
+        CancellationToken cancellationToken)
+    {
+        var transaction = await database.Transactions
+            .Include(item => item.TransactionCategory)
+            .FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
+        if (transaction is null) return NotFound();
+
+        var expectedType = transaction.Type switch
+        {
+            TransactionType.Income or TransactionType.Deposit => TransactionCategoryType.Income,
+            TransactionType.Expense or TransactionType.Withdrawal => TransactionCategoryType.Expense,
+            TransactionType.Transfer => TransactionCategoryType.Transfer,
+            _ => (TransactionCategoryType?)null
+        };
+
+        var category = categoryId.HasValue
+            ? await database.TransactionCategories.FirstOrDefaultAsync(item =>
+                item.Id == categoryId.Value && (item.IsActive || item.Id == transaction.CategoryId),
+                cancellationToken)
+            : null;
+
+        if (category is null || !expectedType.HasValue || category.Type != expectedType.Value)
+        {
+            TempData["ErrorMessage"] = "Choose an active category that matches this transaction type.";
+            return RedirectToAction(nameof(Index), new { accountId, from, to, search, categoryId = filterCategoryId, period });
+        }
+
+        transaction.CategoryId = category.Id;
+        transaction.Category = category.Name;
+        transaction.UpdatedUtc = DateTime.UtcNow;
+        await database.SaveChangesAsync(cancellationToken);
+
+        TempData["SuccessMessage"] = $"Category updated to {category.Name}. Budget reporting will use the new category.";
+        return RedirectToAction(nameof(Index), new { accountId, from, to, search, categoryId = filterCategoryId, period });
     }
 
     [HttpPost, ValidateAntiForgeryToken]
