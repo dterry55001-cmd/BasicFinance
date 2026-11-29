@@ -105,6 +105,70 @@ public sealed class StatementImportBudgetIntegrationTests
         Assert.Equal(100m, actualAfterRepeatedConfirm);
     }
 
+
+    [Fact]
+    public async Task AtomicImportConfirmation_PersistsTransactionCategoryForBudgetActuals()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options;
+        await using var database = new ApplicationDbContext(options);
+        await database.Database.MigrateAsync();
+
+        var account = new Account
+        {
+            Name = "Atomic Checking", Type = AccountType.Checking, CurrencyCode = "USD",
+            Status = AccountStatus.Active, OpeningBalance = 0m
+        };
+        var groceries = new TransactionCategory
+        {
+            Name = "Groceries", Type = TransactionCategoryType.Expense, IsActive = true
+        };
+        await database.AddRangeAsync(account, groceries);
+        await database.SaveChangesAsync();
+
+        var month = new DateTime(2026, 11, 1);
+        database.BudgetPeriods.Add(new BudgetPeriod
+        {
+            Name = "November 2026", Year = 2026, Month = 11, CurrencyCode = "USD",
+            Lines = [new BudgetLine { CategoryId = groceries.Id, PlannedAmount = 300m }]
+        });
+        await database.SaveChangesAsync();
+
+        const string statement = """
+            Transaction ID,Posting Date,Effective Date,Transaction Type,Posting Status,Amount,Check Number,Reference Number,Description,Transaction Category,Type,Balance,Memo,Extended Description
+            atomic-101,11/25/2026,11/25/2026,Debit,Posted,-84.35,,,GROCERY MARKET,  groceries  ,Purchase,1200.00,Weekly shop,
+            """;
+        var rules = new TransactionRuleService(database);
+        var preparation = new StatementImportPreparationService(
+            database, new InstitutionStatementParser(), rules);
+        var batch = await preparation.PrepareAsync(
+            account.Id, "atomic.csv", statement, StatementSourceProfile.AtomicBanking);
+        var importRow = Assert.Single(batch.Rows);
+        Assert.Equal(groceries.Id, importRow.CategoryId);
+        Assert.Equal("Groceries", importRow.Category);
+
+        var controller = CreateController(database, preparation, rules);
+        var result = Assert.IsType<RedirectToActionResult>(await controller.Confirm(batch.Id, default));
+        Assert.Equal("Details", result.ActionName);
+
+        var posted = await database.Transactions
+            .Include(transaction => transaction.TransactionCategory)
+            .SingleAsync(transaction => transaction.ImportFingerprint == importRow.DuplicateFingerprint);
+        Assert.Equal(groceries.Id, posted.CategoryId);
+        Assert.Equal("Groceries", posted.Category);
+        Assert.NotNull(posted.TransactionCategory);
+        Assert.Equal(groceries.Id, posted.TransactionCategory.Id);
+
+        var budgetActual = await database.Transactions
+            .Where(transaction => transaction.CategoryId == groceries.Id
+                && transaction.Type == TransactionType.Expense
+                && transaction.TransactionDate >= month
+                && transaction.TransactionDate < month.AddMonths(1))
+            .SumAsync(transaction => transaction.Amount);
+        Assert.Equal(84.35m, budgetActual);
+    }
+
     private static ImportsController CreateController(
         ApplicationDbContext database,
         StatementImportPreparationService preparation,
