@@ -286,6 +286,9 @@ button:disabled, input:disabled, select:disabled { cursor: not-allowed; opacity:
 .validation-summary-errors { margin: 0 0 1rem; padding: .8rem 1rem; border: 1px solid #e8bcbc; border-radius: .55rem; background: #fff0f0; color: #8f2525; }
 .validation-summary-errors ul { margin: .35rem 0 0; padding-left: 1.25rem; }
 .table-actions a, .table-actions button { min-height: 2rem; }
+.inline-category-editor { display: flex; align-items: center; gap: .4rem; min-width: 0; margin: 0; }
+.inline-category-editor select { width: 100%; min-width: 0; max-width: 13rem; padding: .4rem .5rem; font-size: .82rem; }
+.inline-category-editor button { flex: 0 0 auto; }
 .transactions-table-card { min-width: 0; }
 .transactions-table-card .table-scroll { overflow-x: hidden; }
 .transactions-table-card table { width: 100%; table-layout: fixed; white-space: normal; }
