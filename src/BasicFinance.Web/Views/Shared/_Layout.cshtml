@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
 </head>
 <body>
+@{ var currentController = ViewContext.RouteData.Values["controller"]?.ToString() ?? string.Empty; }
 <a class="skip-link" href="#main-content">Skip to main content</a>
 <header class="site-header">
     <nav class="navigation" aria-label="Main navigation">
@@ -17,9 +18,9 @@
         </a>
 
         <div class="navigation-links">
-            <a class="navigation-link" asp-controller="Home" asp-action="Index">Overview</a>
-            <a class="navigation-link" asp-controller="Budgets" asp-action="Index">Budget</a>
-            <a class="navigation-link" asp-controller="CashFlow" asp-action="Index">Cash Flow</a>
+            <a class="navigation-link @(currentController == "Home" ? "is-active" : null)" asp-controller="Home" asp-action="Index" aria-current="@(currentController == "Home" ? "page" : null)">Overview</a>
+            <a class="navigation-link @(currentController == "Budgets" ? "is-active" : null)" asp-controller="Budgets" asp-action="Index" aria-current="@(currentController == "Budgets" ? "page" : null)">Budget</a>
+            <a class="navigation-link @(currentController == "CashFlow" ? "is-active" : null)" asp-controller="CashFlow" asp-action="Index" aria-current="@(currentController == "CashFlow" ? "page" : null)">Cash Flow</a>
 
             <details class="nav-menu">
                 <summary aria-label="Financial planning menu">Planning</summary>
@@ -49,7 +50,7 @@
             </details>
 
             <details class="nav-menu">
-                <summary aria-label="Debt center menu">Debt Center</summary>
+                <summary class="nav-menu-summary @(currentController == "DebtDashboard" || currentController == "DebtAnalytics" || currentController == "DebtGoals" || currentController == "PaymentAllocation" || currentController == "CreditMonitoring" || currentController == "DebtNotifications" || currentController == "DebtConsolidation" || currentController == "DebtPlanning" || currentController == "DebtScenario" || currentController == "DebtReporting" ? "is-active" : null)" aria-label="Debt center menu">Debt Center</summary>
                 <div class="nav-menu-panel">
                     <a asp-controller="DebtDashboard" asp-action="Index">Debt dashboard</a>
                     <a asp-controller="DebtAnalytics" asp-action="Index">Debt analytics</a>
