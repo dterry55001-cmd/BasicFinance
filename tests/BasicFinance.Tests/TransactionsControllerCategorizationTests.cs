@@ -147,6 +147,76 @@ public sealed class TransactionsControllerCategorizationTests
         Assert.Equal(35m, (decimal)impactType.GetProperty("remainingAfter")!.GetValue(impact)!);
     }
 
+    [Fact]
+    public async Task UpdateCategory_ChangesLedgerCategoryAndBudgetClassificationWithoutChangingAmount()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options;
+        await using var database = new ApplicationDbContext(options);
+        await database.Database.EnsureCreatedAsync();
+
+        var account = new Account { Name = "Checking", Type = AccountType.Checking, CurrencyCode = "USD", OpeningBalance = 500m };
+        var oldCategory = new TransactionCategory { Name = "Uncategorized", Type = TransactionCategoryType.Expense };
+        var groceries = new TransactionCategory { Name = "Groceries", Type = TransactionCategoryType.Expense };
+        database.AddRange(account, oldCategory, groceries);
+        await database.SaveChangesAsync();
+
+        var transaction = new FinancialTransaction
+        {
+            AccountId = account.Id, Type = TransactionType.Expense, Description = "MARKET",
+            CategoryId = oldCategory.Id, Category = oldCategory.Name, Amount = 42.75m,
+            CurrencyCode = "USD", TransactionDate = new DateTime(2026, 11, 28)
+        };
+        database.Transactions.Add(transaction);
+        await database.SaveChangesAsync();
+
+        var balances = new AccountBalanceService(database);
+        var before = await balances.GetBalanceAsync(account.Id);
+        var controller = CreateController(database);
+        var result = await controller.UpdateCategory(
+            transaction.Id, groceries.Id, account.Id, null, null, null, null, null, default);
+
+        Assert.IsType<RedirectToActionResult>(result);
+        var saved = await database.Transactions.SingleAsync();
+        Assert.Equal(groceries.Id, saved.CategoryId);
+        Assert.Equal("Groceries", saved.Category);
+        Assert.Equal(42.75m, saved.Amount);
+        Assert.Equal(before, await balances.GetBalanceAsync(account.Id));
+    }
+
+    [Fact]
+    public async Task UpdateCategory_RejectsCategoryWithWrongTransactionType()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options;
+        await using var database = new ApplicationDbContext(options);
+        await database.Database.EnsureCreatedAsync();
+
+        var account = new Account { Name = "Checking", Type = AccountType.Checking, CurrencyCode = "USD" };
+        var expense = new TransactionCategory { Name = "Groceries", Type = TransactionCategoryType.Expense };
+        var income = new TransactionCategory { Name = "Salary", Type = TransactionCategoryType.Income };
+        database.AddRange(account, expense, income);
+        await database.SaveChangesAsync();
+        var transaction = new FinancialTransaction
+        {
+            AccountId = account.Id, Type = TransactionType.Expense, Description = "MARKET",
+            CategoryId = expense.Id, Category = expense.Name, Amount = 42.75m,
+            CurrencyCode = "USD", TransactionDate = DateTime.Today
+        };
+        database.Transactions.Add(transaction);
+        await database.SaveChangesAsync();
+
+        var controller = CreateController(database);
+        var result = await controller.UpdateCategory(
+            transaction.Id, income.Id, account.Id, null, null, null, null, null, default);
+
+        Assert.IsType<RedirectToActionResult>(result);
+        Assert.Equal(expense.Id, (await database.Transactions.SingleAsync()).CategoryId);
+        Assert.Equal("Choose an active category that matches this transaction type.", controller.TempData["ErrorMessage"]);
+    }
+
     private static TransactionsController CreateController(ApplicationDbContext database)
     {
         var controller = new TransactionsController(database, new TransactionRuleService(database))
