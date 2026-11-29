@@ -115,7 +115,7 @@ public sealed class FinancialPlanningDataProvider(ApplicationDbContext database,
                 group.Key,
                 group.Where(transaction => transaction.Type == TransactionType.Income).Sum(transaction => transaction.Amount),
                 group.Where(transaction => transaction.Type == TransactionType.Expense).Sum(transaction => transaction.Amount)))
-            .ToArray();
+            .ToArrayAsync(cancellationToken);
 
         var futureCashSchedules = await database.RecurringCashFlows.AsNoTracking()
             .Where(x => x.IsActive && x.NextDueDate > cutoff && (x.EndDate == null || x.NextDueDate <= x.EndDate))
