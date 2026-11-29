@@ -348,3 +348,80 @@ body:has(#import-preview-table) #import-preview-table input {
         font-size: .74rem;
     }
 }
+
+
+/* Application-wide table layout: prevent horizontal table scrollbars on every page. */
+.table-scroll,
+.table-responsive {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: hidden !important;
+    overflow-y: visible !important;
+    overscroll-behavior-x: none;
+}
+table,
+.table-responsive table {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0 !important;
+    table-layout: fixed;
+    white-space: normal !important;
+}
+th,
+td {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    word-break: normal;
+    vertical-align: top;
+}
+.table-scroll th,
+.table-scroll td,
+.table-responsive th,
+.table-responsive td {
+    padding: .65rem .55rem;
+}
+.table-scroll form,
+.table-responsive form,
+.table-scroll select,
+.table-responsive select,
+.table-scroll input,
+.table-responsive input,
+.table-scroll button,
+.table-responsive button {
+    min-width: 0;
+    max-width: 100%;
+}
+.table-scroll .table-actions,
+.table-responsive .table-actions {
+    flex-wrap: wrap;
+    min-width: 0;
+}
+@media (max-width: 900px) {
+    .table-scroll th,
+    .table-scroll td,
+    .table-responsive th,
+    .table-responsive td {
+        padding: .5rem .35rem;
+        font-size: .78rem;
+    }
+}
+@media (max-width: 600px) {
+    .table-scroll th,
+    .table-scroll td,
+    .table-responsive th,
+    .table-responsive td {
+        padding: .4rem .25rem;
+        font-size: .72rem;
+    }
+    .table-scroll select,
+    .table-responsive select,
+    .table-scroll input,
+    .table-responsive input,
+    .table-scroll button,
+    .table-responsive button {
+        font-size: .72rem;
+    }
+}
