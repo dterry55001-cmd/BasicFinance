@@ -83,6 +83,9 @@ public sealed class StatementImportBudgetIntegrationTests
         var confirmed = Assert.IsType<RedirectToActionResult>(await controller.Confirm(batch.Id, default));
         Assert.Equal("Details", confirmed.ActionName);
         Assert.Equal(3, await database.Transactions.CountAsync());
+        Assert.All(await database.Transactions.Where(transaction => transaction.Description == "Market purchase"
+            || transaction.Description == "Grocery store").ToListAsync(),
+            transaction => Assert.Equal(category.Name, transaction.Category));
         Assert.Equal(100m, await database.Transactions
             .Where(transaction => transaction.CategoryId == category.Id
                 && transaction.Type == TransactionType.Expense
