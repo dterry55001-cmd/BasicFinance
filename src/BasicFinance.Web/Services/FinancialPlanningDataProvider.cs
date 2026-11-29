@@ -9,11 +9,12 @@ public enum PlanningSourceStatus { Available, Partial, Missing, Unavailable }
 public sealed record PlanningSourceMetadata(string SourceName, PlanningSourceStatus Status, DateTime RetrievedUtc, string? Warning = null);
 public sealed record PlanningAccountInput(int AccountId, string Name, AccountType AccountType, string CurrencyCode, decimal Balance, decimal? InterestRatePercent, decimal? CreditLimit, decimal? MinimumPayment, int? PaymentDueDay, RetirementAccountType? RetirementType, decimal? EmployerMatchPercent, string? TaxTreatment);
 public sealed record PlanningDebtInput(int AccountId, string Name, DebtAccountType? DebtType, string CurrencyCode, decimal Balance, decimal? AnnualRatePercent, decimal? MinimumPayment, int? PaymentDueDay);
-public sealed record PlanningBudgetInput(int BudgetPeriodId, int Year, int Month, string CurrencyCode, int CategoryId, string CategoryName, decimal PlannedAmount, decimal RolloverAmount);
+public sealed record PlanningBudgetInput(int BudgetPeriodId, int Year, int Month, string CurrencyCode, int CategoryId, string CategoryName, decimal PlannedAmount, decimal RolloverAmount, decimal ActualAmount = 0m);
 public sealed record PlanningSavingsGoalInput(int GoalId, string Name, string CurrencyCode, decimal TargetAmount, decimal CurrentAmount, DateTime? TargetDate, bool IsEmergencyFund, int? LinkedAccountId);
 public sealed record PlanningSavingsScheduleInput(int GoalId, string GoalName, string CurrencyCode, decimal Amount, SavingsScheduleFrequency Frequency, DateTime NextDueDate, DateTime? EndDate);
 public sealed record PlanningCashFlowScheduleInput(int ScheduleId, int AccountId, string Description, TransactionType Type, string CurrencyCode, decimal Amount, CashFlowFrequency Frequency, DateTime NextDueDate, DateTime? EndDate);
-public sealed record FinancialPlanningData(DateOnly AsOfDate, string RequestedReportingCurrency, IReadOnlyList<PlanningAccountInput> Accounts, IReadOnlyList<PlanningDebtInput> Debts, IReadOnlyList<PlanningBudgetInput> Budgets, IReadOnlyList<PlanningSavingsGoalInput> SavingsGoals, IReadOnlyList<PlanningSavingsScheduleInput> FutureSavingsSchedules, IReadOnlyList<PlanningCashFlowScheduleInput> FutureCashFlowSchedules, IReadOnlyList<PlanningSourceMetadata> Sources, IReadOnlyList<string> Warnings);
+public sealed record PlanningCashFlowActualInput(string CurrencyCode, decimal Income, decimal Expenses);
+public sealed record FinancialPlanningData(DateOnly AsOfDate, string RequestedReportingCurrency, IReadOnlyList<PlanningAccountInput> Accounts, IReadOnlyList<PlanningDebtInput> Debts, IReadOnlyList<PlanningBudgetInput> Budgets, IReadOnlyList<PlanningSavingsGoalInput> SavingsGoals, IReadOnlyList<PlanningSavingsScheduleInput> FutureSavingsSchedules, IReadOnlyList<PlanningCashFlowScheduleInput> FutureCashFlowSchedules, IReadOnlyList<PlanningSourceMetadata> Sources, IReadOnlyList<string> Warnings, IReadOnlyList<PlanningCashFlowActualInput>? CashFlowActuals = null);
 
 public interface IFinancialPlanningDataProvider
 {
@@ -71,10 +72,18 @@ public sealed class FinancialPlanningDataProvider(ApplicationDbContext database,
                 .ThenInclude(line => line.Category)
             .Where(x => x.Year == asOfDate.Year && x.Month == asOfDate.Month)
             .ToListAsync(cancellationToken);
+        var budgetActuals = await database.Transactions.AsNoTracking()
+            .Where(transaction => transaction.Type == TransactionType.Expense
+                && transaction.CategoryId != null && transaction.TransactionDate >= budgetStart
+                && transaction.TransactionDate <= cutoff)
+            .GroupBy(transaction => new { transaction.CurrencyCode, CategoryId = transaction.CategoryId!.Value })
+            .Select(group => new { group.Key.CurrencyCode, group.Key.CategoryId, Amount = group.Sum(transaction => transaction.Amount) })
+            .ToListAsync(cancellationToken);
         var budgets = budgetPeriods
             .SelectMany(period => period.Lines.Select(line => new PlanningBudgetInput(
                 period.Id, period.Year, period.Month, period.CurrencyCode,
-                line.CategoryId, line.Category.Name, line.PlannedAmount, line.RolloverAmount)))
+                line.CategoryId, line.Category.Name, line.PlannedAmount, line.RolloverAmount,
+                budgetActuals.FirstOrDefault(actual => actual.CurrencyCode == period.CurrencyCode && actual.CategoryId == line.CategoryId)?.Amount ?? 0m)))
             .ToArray();
         sources.Add(new("Budget Management", budgets.Length == 0 ? PlanningSourceStatus.Missing :
             budgets.Any(x => x.CurrencyCode != reportingCurrency) ? PlanningSourceStatus.Partial : PlanningSourceStatus.Available,
@@ -97,6 +106,16 @@ public sealed class FinancialPlanningDataProvider(ApplicationDbContext database,
                 x.Amount, x.Frequency, x.NextDueDate, x.EndDate)).ToListAsync(cancellationToken);
         sources.Add(new("Savings Management", savings.Length == 0 ? PlanningSourceStatus.Missing : PlanningSourceStatus.Available,
             retrievedUtc, savings.Length == 0 ? "No savings goals were found." : null));
+
+        var cashFlowActuals = await database.Transactions.AsNoTracking()
+            .Where(transaction => (transaction.Type == TransactionType.Income || transaction.Type == TransactionType.Expense)
+                && transaction.TransactionDate >= budgetStart && transaction.TransactionDate <= cutoff)
+            .GroupBy(transaction => transaction.CurrencyCode)
+            .Select(group => new PlanningCashFlowActualInput(
+                group.Key,
+                group.Where(transaction => transaction.Type == TransactionType.Income).Sum(transaction => transaction.Amount),
+                group.Where(transaction => transaction.Type == TransactionType.Expense).Sum(transaction => transaction.Amount)))
+            .ToArray();
 
         var futureCashSchedules = await database.RecurringCashFlows.AsNoTracking()
             .Where(x => x.IsActive && x.NextDueDate > cutoff && (x.EndDate == null || x.NextDueDate <= x.EndDate))
@@ -128,7 +147,7 @@ public sealed class FinancialPlanningDataProvider(ApplicationDbContext database,
             warnings.Add("Retirement balances remain in account balances; disclose withdrawal restrictions, taxes, and penalties separately. Pension and annuity income need separate treatment.");
 
         return new FinancialPlanningData(asOfDate, reportingCurrency, accountInputs, debts, budgets, savings,
-            futureSavings, futureCashSchedules, sources, warnings);
+            futureSavings, futureCashSchedules, sources, warnings, cashFlowActuals);
     }
 
     private static void ValidateCurrency(string currency)
