@@ -51,7 +51,11 @@ public sealed class FinancialPlanningDashboardService(IFinancialPlanningDataProv
             SavingsGoalCount = matchingGoals.Length,
             SavingsGoalProgressTotal = matchingGoals.Sum(x => x.CurrentAmount),
             SavingsGoalTargetTotal = matchingGoals.Sum(x => x.TargetAmount),
-            DebtAccountsMissingDetails = data.Debts.Count(x => x.AnnualRatePercent is null || x.MinimumPayment is null)
+            DebtBalanceTotal = data.Debts.Where(x => string.Equals(x.CurrencyCode, reportingCurrency, StringComparison.OrdinalIgnoreCase))
+                .Sum(x => Math.Max(0m, x.Balance)),
+            DebtAccountCount = data.Debts.Count(x => string.Equals(x.CurrencyCode, reportingCurrency, StringComparison.OrdinalIgnoreCase)),
+            DebtAccountsMissingDetails = data.Debts.Count(x => string.Equals(x.CurrencyCode, reportingCurrency, StringComparison.OrdinalIgnoreCase)
+                && (x.AnnualRatePercent is null || x.MinimumPayment is null))
         };
     }
 }
