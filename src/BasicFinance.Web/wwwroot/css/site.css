@@ -313,3 +313,59 @@ button:disabled, input:disabled, select:disabled { cursor: not-allowed; opacity:
 }
 @media (max-width: 380px) { .navigation-status { display: none; } .transactions-table-card tbody tr { grid-template-columns: minmax(0, 1fr); } .transactions-table-card tbody td[data-label="Description"], .transactions-table-card tbody td[data-label="Actions"] { grid-column: 1; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
+
+
+/* Import preview: fit the complete statement review table to the page width. */
+body:has(#import-preview-table) .table-card,
+body:has(#import-preview-table) .table-scroll {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: hidden;
+    overflow-y: visible;
+}
+body:has(#import-preview-table) #import-preview-table {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    table-layout: fixed;
+    white-space: normal;
+}
+body:has(#import-preview-table) #import-preview-table th,
+body:has(#import-preview-table) #import-preview-table td {
+    min-width: 0;
+    padding: .5rem .35rem;
+    overflow-wrap: anywhere;
+    word-break: normal;
+    vertical-align: top;
+    white-space: normal;
+    font-size: .76rem;
+}
+body:has(#import-preview-table) #import-preview-table .table-subtext {
+    font-size: .68rem;
+}
+body:has(#import-preview-table) #import-preview-table form {
+    min-width: 0;
+    display: grid;
+    gap: .35rem;
+}
+body:has(#import-preview-table) #import-preview-table select,
+body:has(#import-preview-table) #import-preview-table input,
+body:has(#import-preview-table) #import-preview-table button {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: .72rem;
+}
+@media (max-width: 900px) {
+    body:has(#import-preview-table) #import-preview-table th,
+    body:has(#import-preview-table) #import-preview-table td {
+        padding: .4rem .25rem;
+        font-size: .7rem;
+    }
+    body:has(#import-preview-table) #import-preview-table .table-subtext {
+        font-size: .64rem;
+    }
+}
