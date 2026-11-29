@@ -204,18 +204,32 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
                 return BadRequest($"The existing transaction linked to statement row {matchedRow.RowNumber} is no longer valid for this account, amount, type, and date. Reopen the preview and reconcile it again.");
         }
 
+        var importRows = batch.Rows.Where(row =>
+            row.ValidationError is null && !row.IsImported && !row.RequiresReview &&
+            row.Decision is not StatementImportRowDecision.MatchExisting and not StatementImportRowDecision.Skip &&
+            (!row.IsDuplicate || row.Decision == StatementImportRowDecision.ImportAsNew)).ToList();
+        var categoryIds = importRows.Where(row => row.CategoryId.HasValue)
+            .Select(row => row.CategoryId!.Value).Distinct().ToList();
+        var categoriesById = await database.TransactionCategories
+            .Where(category => categoryIds.Contains(category.Id))
+            .ToDictionaryAsync(category => category.Id, cancellationToken);
+
+        // Revalidate category assignments at the posting boundary. A category can
+        // be deactivated or changed after the preview was prepared.
+        foreach (var row in importRows.Where(row => row.CategoryId.HasValue))
+        {
+            if (!categoriesById.TryGetValue(row.CategoryId!.Value, out var category)
+                || !category.IsActive
+                || !CategoryMatchesTransaction(category.Type, row.Type))
+            {
+                return BadRequest($"The transaction category assigned to statement row {row.RowNumber} is no longer active or compatible. Reopen the preview and choose a valid category.");
+            }
+        }
+
         await using var confirmationTransaction =
             await database.Database.BeginTransactionAsync(cancellationToken);
-        var categoryIds = batch.Rows.Where(row => row.CategoryId.HasValue)
-            .Select(row => row.CategoryId!.Value).Distinct().ToList();
-        var categoryNames = await database.TransactionCategories.AsNoTracking()
-            .Where(category => categoryIds.Contains(category.Id))
-            .ToDictionaryAsync(category => category.Id, category => category.Name, cancellationToken);
         var seenDuringConfirmation = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var row in batch.Rows.Where(x =>
-            x.ValidationError is null && !x.IsImported && !x.RequiresReview &&
-            x.Decision is not StatementImportRowDecision.MatchExisting and not StatementImportRowDecision.Skip &&
-            (!x.IsDuplicate || x.Decision == StatementImportRowDecision.ImportAsNew)))
+        foreach (var row in importRows)
         {
             var key = $"{row.TransactionDate:yyyy-MM-dd}|{row.Amount}|{row.Description.Trim()}";
             // Recheck both the durable import fingerprint and the legacy
@@ -231,15 +245,19 @@ public sealed class ImportsController(ApplicationDbContext database, StatementIm
                      t.Description == row.Description)), cancellationToken);
             if (exists || !seenDuringConfirmation.Add(key)) { row.IsDuplicate = true; continue; }
 
+            var transactionCategory = row.CategoryId.HasValue
+                ? categoriesById[row.CategoryId.Value]
+                : null;
             database.Transactions.Add(new FinancialTransaction
             {
                 AccountId = batch.AccountId,
                 Type = row.Type,
                 Description = row.Description,
-                Category = row.Category ??
-                    (row.CategoryId.HasValue && categoryNames.TryGetValue(row.CategoryId.Value, out var categoryName)
-                        ? categoryName : null),
-                CategoryId = row.CategoryId,
+                // Persist both the canonical display name and the FK/navigation
+                // relationship used by budget reporting and category filters.
+                Category = transactionCategory?.Name ?? row.Category,
+                CategoryId = transactionCategory?.Id,
+                TransactionCategory = transactionCategory,
                 Amount = row.Amount,
                 CurrencyCode = account.CurrencyCode,
                 TransactionDate = row.TransactionDate!.Value,
