@@ -9,6 +9,76 @@ namespace BasicFinance.Tests;
 public sealed class FinancialPlanningDataProviderTests
 {
     [Fact]
+    public async Task GetPlanningDataAsync_AggregatesBudgetAndCashFlowActualsFromPostedLedgerOnly()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options;
+        await using var db = new ApplicationDbContext(options);
+        await db.Database.EnsureCreatedAsync();
+
+        var account = new BasicFinance.Web.Models.Account
+        {
+            Name = "Checking", Type = BasicFinance.Web.Models.AccountType.Checking,
+            CurrencyCode = "USD", OpeningBalance = 1000m
+        };
+        var category = new BasicFinance.Web.Models.TransactionCategory
+        {
+            Name = "Groceries", Type = BasicFinance.Web.Models.TransactionCategoryType.Expense, IsActive = true
+        };
+        db.AddRange(account, category);
+        await db.SaveChangesAsync();
+
+        db.BudgetPeriods.Add(new BasicFinance.Web.Models.BudgetPeriod
+        {
+            Name = "November 2026", Year = 2026, Month = 11, CurrencyCode = "USD",
+            Lines = [new BasicFinance.Web.Models.BudgetLine
+            {
+                CategoryId = category.Id, PlannedAmount = 300m, RolloverAmount = 25m
+            }]
+        });
+        db.Transactions.AddRange(
+            new BasicFinance.Web.Models.FinancialTransaction
+            {
+                AccountId = account.Id, Type = BasicFinance.Web.Models.TransactionType.Expense,
+                Description = "Posted groceries", Amount = 75m, CurrencyCode = "USD",
+                TransactionDate = new DateTime(2026, 11, 10), CategoryId = category.Id
+            },
+            new BasicFinance.Web.Models.FinancialTransaction
+            {
+                AccountId = account.Id, Type = BasicFinance.Web.Models.TransactionType.Income,
+                Description = "Paycheck", Amount = 500m, CurrencyCode = "USD",
+                TransactionDate = new DateTime(2026, 11, 12)
+            },
+            new BasicFinance.Web.Models.FinancialTransaction
+            {
+                AccountId = account.Id, Type = BasicFinance.Web.Models.TransactionType.Transfer,
+                Description = "Internal transfer", Amount = 200m, CurrencyCode = "USD",
+                TransactionDate = new DateTime(2026, 11, 15)
+            },
+            new BasicFinance.Web.Models.FinancialTransaction
+            {
+                AccountId = account.Id, Type = BasicFinance.Web.Models.TransactionType.Expense,
+                Description = "Future groceries", Amount = 90m, CurrencyCode = "USD",
+                TransactionDate = new DateTime(2026, 11, 28), CategoryId = category.Id
+            });
+        await db.SaveChangesAsync();
+
+        var provider = new FinancialPlanningDataProvider(db, new AccountBalanceService(db));
+        var result = await provider.GetPlanningDataAsync(new DateOnly(2026, 11, 27), "USD");
+
+        var budget = Assert.Single(result.Budgets);
+        Assert.Equal(300m, budget.PlannedAmount);
+        Assert.Equal(25m, budget.RolloverAmount);
+        Assert.Equal(75m, budget.ActualAmount);
+
+        var cashFlow = Assert.Single(result.CashFlowActuals!);
+        Assert.Equal("USD", cashFlow.CurrencyCode);
+        Assert.Equal(500m, cashFlow.Income);
+        Assert.Equal(75m, cashFlow.Expenses);
+    }
+
+    [Fact]
     public async Task GetPlanningDataAsync_UsesHistoricalEndOfDayAndKeepsCurrenciesSeparate()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
