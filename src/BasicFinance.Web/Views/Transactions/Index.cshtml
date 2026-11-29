@@ -3,8 +3,9 @@
 @{ ViewData["Title"] = "Transactions"; }
 <section class="page-heading"><div><p class="eyebrow">FINANCIAL ACTIVITY</p><h1>Transactions</h1><p class="page-description">Review, search, and manage activity across your accounts.</p></div><a class="button button-primary" asp-action="Create">Add transaction</a></section>
 @if (TempData["SuccessMessage"] is string message) { <div class="notice notice-success" role="status">@message</div> }
-<form method="get" asp-action="Index" class="filter-card">
+<form method="get" asp-action="Index" class="filter-card" aria-label="Filter transactions">
     <div class="filter-grid">
+        <div class="form-field"><label for="period">Date range</label><select id="period" name="period"><option value="">Custom range / all dates</option><option value="this-month" selected="@(ViewData["Period"] as string == "this-month")">This month</option><option value="last-month" selected="@(ViewData["Period"] as string == "last-month")">Last month</option><option value="last-30-days" selected="@(ViewData["Period"] as string == "last-30-days")">Last 30 days</option><option value="year-to-date" selected="@(ViewData["Period"] as string == "year-to-date")">Year to date</option></select></div>
         <div class="form-field"><label for="accountId">Account</label><select id="accountId" name="accountId" asp-items="ViewBag.Accounts"><option value="">All accounts</option></select></div>
         <div class="form-field"><label for="categoryId">Category</label><select id="categoryId" name="categoryId" asp-items="ViewBag.Categories"><option value="">All categories</option></select></div>
         <div class="form-field"><label for="from">From</label><input id="from" type="date" name="from" value="@ViewData["From"]" /></div>
@@ -13,7 +14,7 @@
     </div>
     <div class="form-actions"><button class="button button-primary" type="submit">Apply filters</button><a class="button button-secondary" asp-action="Index">Clear</a></div>
 </form>
-<div class="toolbar"><span class="muted" aria-live="polite">@Model.Count transaction(s)</span></div>
+<div class="toolbar"><span class="muted" aria-live="polite" role="status">@Model.Count transaction(s)</span></div>
 @if (Model.Count == 0)
 {
     <section class="empty-state"><h2>No transactions found</h2><p>Add a transaction or adjust your filters. Account balances will update automatically from the ledger.</p><a class="button button-primary" asp-action="Create">Add transaction</a></section>

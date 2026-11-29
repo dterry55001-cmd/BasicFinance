@@ -10,8 +10,32 @@ namespace BasicFinance.Web.Controllers;
 public sealed class TransactionsController(ApplicationDbContext database, TransactionRuleService ruleService) : Controller
 {
     public async Task<IActionResult> Index(
-        int? accountId, DateTime? from, DateTime? to, string? search, int? categoryId, CancellationToken cancellationToken)
+        int? accountId, DateTime? from, DateTime? to, string? search, int? categoryId, string? period, CancellationToken cancellationToken)
     {
+        var today = DateTime.Today;
+        if (!from.HasValue && !to.HasValue)
+        {
+            switch (period?.Trim().ToLowerInvariant())
+            {
+                case "this-month":
+                    from = new DateTime(today.Year, today.Month, 1);
+                    to = today;
+                    break;
+                case "last-month":
+                    from = new DateTime(today.Year, today.Month, 1).AddMonths(-1);
+                    to = new DateTime(today.Year, today.Month, 1).AddDays(-1);
+                    break;
+                case "last-30-days":
+                    from = today.AddDays(-29);
+                    to = today;
+                    break;
+                case "year-to-date":
+                    from = new DateTime(today.Year, 1, 1);
+                    to = today;
+                    break;
+            }
+        }
+
         var query = database.Transactions.AsNoTracking()
             .Include(transaction => transaction.Account)
             .Include(transaction => transaction.RelatedAccount)
@@ -56,6 +80,7 @@ public sealed class TransactionsController(ApplicationDbContext database, Transa
         ViewData["From"] = from?.ToString("yyyy-MM-dd");
         ViewData["To"] = to?.ToString("yyyy-MM-dd");
         ViewData["Search"] = search;
+        ViewData["Period"] = period;
 
         return View(await query.OrderByDescending(t => t.TransactionDate).ThenByDescending(t => t.Id).ToListAsync(cancellationToken));
     }
