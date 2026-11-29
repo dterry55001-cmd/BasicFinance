@@ -55,7 +55,7 @@ Imports are persisted as unposted preview batches. Only valid, non-duplicate row
 ## Run locally
 
     dotnet restore
-    dotnet run --project src/BasicFinance.Web/BasicFinance.Web.csproj
+    dotnet run --project BasicFinance.Web/BasicFinance.Web.csproj
 
 Open http://localhost:7002. SQLite is stored at data/basicfinance.db.
 
