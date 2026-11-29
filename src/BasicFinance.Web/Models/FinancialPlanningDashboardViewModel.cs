@@ -10,7 +10,10 @@ public sealed record FinancialPlanningCurrencySummary(
     decimal AvailableCash,
     decimal RetirementBalances,
     int AssetAccountCount,
-    int LiabilityAccountCount);
+    int LiabilityAccountCount,
+    decimal ActualIncome,
+    decimal ActualExpenses,
+    decimal NetCashFlow);
 
 public sealed class FinancialPlanningDashboardViewModel
 {
@@ -21,6 +24,11 @@ public sealed class FinancialPlanningDashboardViewModel
     public IReadOnlyList<string> Warnings { get; init; } = [];
     public int BudgetLineCount { get; init; }
     public decimal PlannedBudgetTotal { get; init; }
+    public decimal BudgetActualTotal { get; init; }
+    public decimal BudgetRemainingTotal { get; init; }
+    public decimal ActualIncomeTotal { get; init; }
+    public decimal ActualExpenseTotal { get; init; }
+    public decimal NetCashFlowTotal { get; init; }
     public int SavingsGoalCount { get; init; }
     public decimal SavingsGoalProgressTotal { get; init; }
     public decimal SavingsGoalTargetTotal { get; init; }
